@@ -741,12 +741,48 @@ class OcrEngine:
                 "_dbgBoxes": dbg_boxes,
             }
 
-        layout_candidates = [
-            {"name": "native_y", "offset_y_px": 0.0},
-            {"name": "message_bar_y_minus30", "offset_y_px": -30.0},
-        ]
-        race_keys = [self.race_key]
-        race_results = [read_race(key, layout) for layout in layout_candidates for key in race_keys]
+        def _fully_closes(res: dict[str, Any]) -> bool:
+            # A layout is definitively correct when every owner that appears
+            # present (has a parseable total or lap time) has a valid total AND
+            # all valid laps whose sum matches the total within 3ms. When that
+            # holds, the other y-layout cannot yield a "more correct" read
+            # (max lap-sum bonus + full valid_count already), so it is skipped.
+            # Same early-exit logic results.py already uses for its shift sweep.
+            f = res.get("fields") or {}
+            max_laps = _race_lap_count(self.race_key)
+            any_present = False
+            for owner in owners:
+                total_ms = _segment_time_ms(f.get(f"{owner}_total", ""))
+                lap_ms = [_segment_time_ms(f.get(f"{owner}_lap_{i}", "")) for i in range(1, max_laps + 1)]
+                if total_ms is None and not any(v is not None for v in lap_ms):
+                    continue  # owner absent (phantom-ghost) -> not required to close
+                any_present = True
+                if total_ms is None or any(v is None for v in lap_ms):
+                    return False
+                if abs(sum(int(v) for v in lap_ms) - int(total_ms)) > 3:
+                    return False
+            return any_present
+
+        # Try the race-preferred y-layout first (measured: 3-lap reads native
+        # y=0, 7-lap reads message-bar y=-30) and stop as soon as it fully
+        # closes -- this skips computing the losing layout on the happy path,
+        # halving the per-frame template matching. Falls through to both layouts
+        # (identical to before) when the first one does not close.
+        if self.race_key == "race7":
+            layout_candidates = [
+                {"name": "message_bar_y_minus30", "offset_y_px": -30.0},
+                {"name": "native_y", "offset_y_px": 0.0},
+            ]
+        else:
+            layout_candidates = [
+                {"name": "native_y", "offset_y_px": 0.0},
+                {"name": "message_bar_y_minus30", "offset_y_px": -30.0},
+            ]
+        race_results = []
+        for layout in layout_candidates:
+            race_results.append(read_race(self.race_key, layout))
+            if _fully_closes(race_results[-1]):
+                break
         selected = sorted(race_results, key=lambda item: float(item.get("score", 0.0)), reverse=True)[0]
         fields = dict(selected["fields"])
         if dbg_on:
