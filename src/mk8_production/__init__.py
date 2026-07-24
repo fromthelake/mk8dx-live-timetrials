@@ -1,26 +1,12 @@
-"""Production-facing MK8 webcam OCR components."""
+"""MK8 webcam OCR engine (lean subset for LiveTrial).
 
-from .consensus import ConsensusConfig, ConsensusSession, ConsensusSnapshot, ConsensusState
+Only the workflow OCR engine and its data contracts are retained. The live
+web-service runtime, camera gate, frame scheduler, layer-0 scheduler, consensus
+session and evidence logger are part of the original server product and are not
+used by the standalone LiveTrial pipeline, so they were removed.
+"""
+
 from .contracts import ResolvedScenario, WorkflowResultState
-from .camera_gate import Layer0CameraGate, Layer0GateConfig, Layer0GateResult, Layer0State
-from .evidence_logger import EvidenceLogger, EvidenceLoggerConfig, EvidenceMode
-from .frame_scheduler import (
-    FrameJob,
-    FrameScheduler,
-    FrameSchedulerConfig,
-    FrameSchedulerStats,
-    FrameSubmitResult,
-)
-from .layer0_scheduler import Layer0ScheduledOcrController, Layer0SchedulingDecision
-from .web_runtime import (
-    BrowserFrameRecorder,
-    BrowserFrameRecorderConfig,
-    BrowserFrameSession,
-    CameraSourceRequest,
-    OcrBackgroundSession,
-    decode_uploaded_frame,
-    make_browser_frame_recorder,
-)
 from .workflow_ocr_engine import (
     DEFAULT_WEBCAM_WORKFLOW,
     WorkflowOcrArtifactFlags,
@@ -32,29 +18,6 @@ from .workflow_ocr_engine import (
 
 __all__ = [
     "DEFAULT_WEBCAM_WORKFLOW",
-    "ConsensusConfig",
-    "ConsensusSession",
-    "ConsensusSnapshot",
-    "ConsensusState",
-    "BrowserFrameRecorder",
-    "BrowserFrameRecorderConfig",
-    "BrowserFrameSession",
-    "CameraSourceRequest",
-    "EvidenceLogger",
-    "EvidenceLoggerConfig",
-    "EvidenceMode",
-    "FrameJob",
-    "FrameScheduler",
-    "FrameSchedulerConfig",
-    "FrameSchedulerStats",
-    "FrameSubmitResult",
-    "Layer0CameraGate",
-    "Layer0GateConfig",
-    "Layer0GateResult",
-    "Layer0ScheduledOcrController",
-    "Layer0SchedulingDecision",
-    "Layer0State",
-    "OcrBackgroundSession",
     "ResolvedScenario",
     "WorkflowOcrArtifactFlags",
     "WorkflowOcrEngine",
@@ -62,6 +25,4 @@ __all__ = [
     "WorkflowOcrPrewarmResult",
     "WorkflowOcrResult",
     "WorkflowResultState",
-    "decode_uploaded_frame",
-    "make_browser_frame_recorder",
 ]
