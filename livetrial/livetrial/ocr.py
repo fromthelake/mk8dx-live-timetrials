@@ -266,7 +266,17 @@ def _segment_mask_arrays(segment_masks: dict[str, Any]) -> dict[str, Any]:
                 mask[int(py), int(px)] = 1.0
         arrays[key] = mask
         totals[key] = int(np.count_nonzero(mask))
-    result = {"w": w, "h": h, "arrays": arrays, "totals": totals}
+    # Pre-stacked (7, h*w) matrix + per-segment totals vector so the decode hot
+    # loop can score all 7 segments with ONE matmul instead of 7 matchTemplate
+    # calls (rows are in "abcdefg" order, flattened row-major to match the
+    # candidate windows).
+    hh, ww = max(1, h), max(1, w)
+    stack = np.zeros((7, hh * ww), dtype=np.float32)
+    totals_vec = np.zeros(7, dtype=np.float32)
+    for idx, key in enumerate("abcdefg"):
+        stack[idx] = arrays[key].reshape(-1)
+        totals_vec[idx] = float(totals[key])
+    result = {"w": w, "h": h, "arrays": arrays, "totals": totals, "stack": stack, "totals_vec": totals_vec}
     _SEGMENT_MASK_ARRAY_CACHE[cache_key] = result
     return result
 
@@ -356,20 +366,21 @@ def _predict_segment_char_with_template(
             continue
         mask_arrays = _segment_mask_arrays(masks)
         bw01 = (bw > 127).astype(np.float32)
+        rows, cols = ph - sh + 1, pw - sw + 1
+        # Batched correlation: every segment mask shares the sh x sw footprint and
+        # bw01/masks are 0/1, so one float32 matmul of each candidate window
+        # against the stacked masks gives the exact same integer counts as the 7
+        # per-segment TM_CCORR matchTemplate calls (byte-identical after rint).
+        windows = np.lib.stride_tricks.sliding_window_view(bw01, (sh, sw)).reshape(rows * cols, sh * sw)
+        counts_all = np.rint(windows @ mask_arrays["stack"].T).astype(np.float32)  # (rows*cols, 7)
+        totals_vec = mask_arrays["totals_vec"]
+        result_shape: tuple[int, int] = (rows, cols)
         segment_fracs: dict[str, np.ndarray] = {}
-        result_shape: tuple[int, int] | None = None
-        for key in "abcdefg":
-            mask = mask_arrays["arrays"].get(key)
-            total = int((mask_arrays.get("totals") or {}).get(key, 0) or 0)
-            if not isinstance(mask, np.ndarray) or mask.size == 0 or total <= 0:
-                counts = np.zeros((ph - sh + 1, pw - sw + 1), dtype=np.float32)
-            else:
-                counts = cv2.matchTemplate(bw01, mask, cv2.TM_CCORR)
-                counts = np.rint(counts).astype(np.float32)
-            if result_shape is None:
-                result_shape = counts.shape[:2]
-            segment_fracs[key] = counts / float(total) if total > 0 else counts
-        if result_shape is None or result_shape[0] <= 0 or result_shape[1] <= 0:
+        for idx, key in enumerate("abcdefg"):
+            counts = counts_all[:, idx].reshape(rows, cols)
+            total = float(totals_vec[idx])
+            segment_fracs[key] = counts / total if total > 0 else counts
+        if result_shape[0] <= 0 or result_shape[1] <= 0:
             continue
         bitmask = np.zeros(result_shape, dtype=np.uint8)
         confidence_sum = np.zeros(result_shape, dtype=np.float32)
