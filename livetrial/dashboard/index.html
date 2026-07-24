@@ -605,8 +605,11 @@ const BOO = "assets/images/items/icons/028_boo.png";
 const outcomeBanner = (cls, height) => {
   const file = { won: "070_finish_banner_won", rec: "071_finish_banner_new_record",
                  lost: "072_finish_banner_lost" }[cls];
+  // language-per-directory (en/, nl/, and future es/ de/ fr/ it/ ...); if a
+  // language folder has no banner yet, fall back to the English cutout.
   return file ? `<img class="obanner" style="height:${height}px"
-    src="assets/images/hud/templates/${LANG === "nl" ? "nl" : "en"}/${file}.png" alt="${cls}">` : "";
+    src="assets/images/hud/templates/${LANG}/${file}.png"
+    onerror="this.onerror=null;this.src='assets/images/hud/templates/en/${file}.png'" alt="${cls}">` : "";
 };
 // "Do we know this run is good?" — a green/amber confidence chip from signals the
 // pipeline already produces. Green = accepted AND the player lap times SUM to the
