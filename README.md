@@ -13,21 +13,26 @@ livetrial/        the application
   watch.py          live capture-card entry point (+ dashboard + clip recorder)
   analyze.py        offline: run the pipeline over a recorded video
   serve.py          dashboard HTTP server (started by watch.py)
-  livetrial/        core package (engine, results, identity, templates, ...)
+  livetrial/        core package:
+    engine.py         temporal state machine (menu -> arm -> race -> finish)
+    runner.py         per-frame pipeline: result read + identity + consensus
+    results.py        result-screen reader (grid y-alignment + lap-sum accept)
+    ocr.py            minimal 7-segment OCR engine (fixed grid + segment decode)
+    identity.py       character/kart/wheel/glider/flag reader
+    identity_matcher.py  the icon matcher (masked-RGB against Clean Assets)
+    templates.py      HUD template matching (countdown, laps, coins, banners)
+    data/             OCR data: 7-seg digit templates, relative grid, kart templates
   dashboard/        the web UI
   config/           lap-index probe anchors
   tests/            scenario regression test + frozen fixtures
-MK8DX Clean Assets/ the standard asset baseline (database.json + templates)
-src/mk8_production/ the 7-segment OCR engine (workflow runtime)
-scripts/            OCR workflow framework (workflow_lab*) + identity matcher
-runtime/            OCR data: 7-seg digit templates, relative grid, workflows
-benchmarks/         kart-config card templates (grid registration)
+MK8DX Clean Assets/ the standard asset baseline (database.json + icon images)
 requirements.txt    Python deps (see notes there re: ffmpeg + easyocr models)
 ```
 
-Only the files the pipeline actually loads are included (verified by import +
-runtime file-open tracing); the source repo's unused code is left out. The one
-exception is `MK8DX Clean Assets/`, bundled complete as the standard asset set.
+Purpose-built and lean: the OCR is a single `ocr.py` (~750 lines) rather than a
+generic node-graph framework. Everything the product runs lives under
+`livetrial/`; the only bundled data outside it is `MK8DX Clean Assets/`, kept
+complete as the standard asset set.
 
 ## Setup
 
