@@ -1,0 +1,143 @@
+{
+  "workflow_schema_version": 2,
+  "name": "MK8_Capture_Card_Grid_OCR_AutoY",
+  "version": 1,
+  "notes": "Capture-card OCR workflow for clean 1280x720 MK8 endscreen/post-finish frames. It skips ROI, brightness/contrast, mask, quad, warp, RF-DETR and DYGRID, then lets SevenSegmentOCRProbe automatically choose between native y=0 and message-bar y=-30 using OCR validity, lap-sum consistency and unknown-count signals. Expected values and COCO labels are not used at runtime.",
+  "template_source": null,
+  "is_template_copy": false,
+  "display_name": "MK8 Capture Card Grid OCR Auto Y",
+  "input_state": {
+    "input_folder": "C:\\Ai\\MK8TimetrialsLiveFeed\\runtime\\workflow_lab_capture_card_check\\input_frames",
+    "input_mode": "all_images",
+    "selected_image": "C:\\Ai\\MK8TimetrialsLiveFeed\\runtime\\workflow_lab_capture_card_check\\input_frames\\capture002_137.jpg",
+    "last_input_path": "C:\\Ai\\MK8TimetrialsLiveFeed\\runtime\\workflow_lab_capture_card_check\\input_frames\\capture002_137.jpg"
+  },
+  "autosave_enabled": true,
+  "saved_path": "runtime\\webcam_experiments\\player_card_node_lab\\workflows\\MK8_Capture_Card_Grid_OCR_AutoY_v001.json",
+  "history": [],
+  "nodes": [
+    {
+      "id": "inputimage_capture_001",
+      "type": "InputImage",
+      "title": "InputImage",
+      "enabled": true,
+      "params": {},
+      "inputs": [],
+      "input_ports": {},
+      "output_ports": {
+        "fixedmk8grid_capture_001": 1
+      },
+      "x": 48,
+      "y": 48
+    },
+    {
+      "id": "fixedmk8grid_capture_001",
+      "type": "FixedMK8Grid",
+      "title": "FixedMK8Grid",
+      "enabled": true,
+      "params": {
+        "race_key": "race3",
+        "mode": "Canonical 1280x720",
+        "alpha": 0.5,
+        "offset_x": 0.0,
+        "offset_y": -30.0,
+        "scale_x": 1.0,
+        "scale_y": 1.0,
+        "rotation_deg": 0.0,
+        "show_player": true,
+        "show_ghost": true,
+        "show_total": true,
+        "show_laps": true,
+        "show_lap_indexes": true,
+        "show_row_separators": true,
+        "show_centers": true
+      },
+      "inputs": [
+        "inputimage_capture_001"
+      ],
+      "input_ports": {
+        "inputimage_capture_001": "left"
+      },
+      "output_ports": {
+        "sevensegment_capture_001": 1
+      },
+      "x": 378,
+      "y": 48
+    },
+    {
+      "id": "sevensegment_capture_001",
+      "type": "SevenSegmentOCRProbe",
+      "title": "SevenSegmentOCRProbe",
+      "enabled": true,
+      "params": {
+        "race_key": "race3",
+        "owner": "both",
+        "segment_threshold": 0.35,
+        "use_rfdetr_lap_refinement": false,
+        "box_refinement": "off",
+        "template_sweep_max_shift": 2,
+        "template_sweep_scale_delta": 0.08,
+        "template_scale_mode": "slot_scale_float",
+        "template_scale_x_min": 0.85,
+        "template_scale_x_max": 1.0,
+        "template_scale_y_min": 0.85,
+        "template_scale_y_max": 1.2,
+        "template_scale_step": 0.05,
+        "digit_box_offset_x_px": 0.0,
+        "digit_box_offset_y_px": -30.0,
+        "digit_spacing_x_px": 0.0,
+        "dygrid_x_blend": 0.0,
+        "digit_box_scale_x": 1.0,
+        "digit_box_scale_y": 1.0,
+        "show_nominal_boxes": true,
+        "show_digit_boxes": true,
+        "show_text": true,
+        "show_normalized_patches": false,
+        "check_lap_sum": true,
+        "capture_card_y_layout": "auto"
+      },
+      "inputs": [
+        "fixedmk8grid_capture_001"
+      ],
+      "input_ports": {
+        "fixedmk8grid_capture_001": "left"
+      },
+      "output_ports": {
+        "seveninspect_capture_001": 1
+      },
+      "x": 378,
+      "y": 293
+    },
+    {
+      "id": "seveninspect_capture_001",
+      "type": "SevenSegmentOCRInspect",
+      "title": "SevenSegmentOCRInspect",
+      "enabled": true,
+      "params": {
+        "owner": "from_ocr",
+        "max_fields": 16,
+        "layout": "field_cards",
+        "show_nominal_boxes": false,
+        "show_dygrid_boxes": false,
+        "show_final_boxes": true,
+        "show_template_boxes": true,
+        "show_template_footprint": true,
+        "show_segment_overlay": true,
+        "show_confidence": false,
+        "show_confidence_text": false,
+        "row_cutout_pad_x": 8,
+        "row_cutout_pad_y": 4,
+        "debug_tile_scale": 4
+      },
+      "inputs": [
+        "sevensegment_capture_001"
+      ],
+      "input_ports": {
+        "sevensegment_capture_001": "left"
+      },
+      "output_ports": {},
+      "x": 48,
+      "y": 293
+    }
+  ]
+}

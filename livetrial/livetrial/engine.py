@@ -1,0 +1,516 @@
+"""Temporal state machine: MENU -> ARMED -> RACING.
+
+Ported from tools/timetrial_analyzer.py (validated reference implementation,
+see docs/example_analysis/). Reconstructs per run: track-confirm context
+(cc mode, solo/ghost), race start, coin events, mushroom uses, lap events,
+finish or abort. Handles aborts (race HUD lost / menu gate reappears),
+in-race restarts (fresh countdown closes the current run as aborted), and
+track/cc changes between runs (context resets on the cup screen; the values
+that count are the LAST seen before the countdown).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import cv2
+
+from .templates import Template, TemplateDb
+
+T = "hud_template."
+COINS = [f"{T}hud_coins_{i:02d}" for i in range(11)]
+LAP3 = [f"{T}hud_lap3_{i}" for i in (1, 2, 3)]
+LAP7 = [f"{T}hud_lap7_{i}" for i in range(1, 8)]
+MUSH = [f"{T}hud_items_mushrooms_{i}" for i in (3, 2, 1)]
+
+
+def fmt_t(ms):
+    s = ms / 1000.0
+    return f"{int(s // 60)}:{s % 60:06.3f}"
+
+
+class Analyzer:
+    def __init__(self, tdb: TemplateDb, fps: float, out_dir: Path, use_easyocr=True):
+        self.tdb = tdb
+        self.flow = tdb.flow
+        self.fps = fps
+        self.out = out_dir
+        self.runs = []
+        self.state = "MENU"
+        self.ctx = self._fresh_context()
+        self.run = None
+        self.hud_lost_since = None
+        self.ring_lost_since = None
+        self.stable = {}          # debounce: key -> (candidate, count)
+        # second, independent finish evidence: the circled lap-index "1" on
+        # the result card (crops from the RF-DETR lap-index dataset; x is
+        # rock-stable at 1018, four y slots for player/ghost x top/bottom).
+        # Calibrated on real capture video: result screens 0.95+, race/menu
+        # frames <=0.28 -> threshold 0.80
+        self.lapindex: list[Template] = []
+        cfg = Path(__file__).resolve().parent.parent / "config" / "lapindex"
+        # dataset y-clusters for the four card slots, PLUS the footer-shift
+        # variants (+30 race3 / -32 race7: no "new ghost" footer -> the card
+        # sits one lap row lower) applied to every slot
+        base = (115, 203, 419, 439)
+        ys = sorted({y + d for y in base for d in (0, 30, -32)} & set(range(0, 688)))
+        try:
+            for fname, rec in json.loads((cfg / "anchors.json").read_text()).items():
+                for y in ys:
+                    self.lapindex.append(Template(f"lapindex.{fname}:{y}", Path(fname),
+                                                  {"x": rec["x"], "y": y}, cfg))
+        except Exception:
+            self.lapindex = []
+        # canonical discrete lap-index probe (same one the ResultReader uses):
+        # it matches the player circle at the FIXED slot positions incl. the
+        # -30 new-ghost/record offset with search=3. The baked lapindex stack
+        # above misses the new-record layout (its y-set has 83/115/145 but the
+        # record card's circle sits at 92 = 122-30), so this probe is the finish
+        # backup that catches the 7-lap-win-with-new-ghost result screen.
+        from .results import _LapIndexProbe
+        self._result_probe = _LapIndexProbe()
+        self._reader = None
+        if use_easyocr:
+            try:
+                import easyocr
+                self._reader = easyocr.Reader(["en", "nl"], gpu=False, verbose=False)
+            except Exception:
+                self._reader = None
+
+    # -- context (menu phase) -------------------------------------------------
+    def _fresh_context(self):
+        return {"cc": None, "mode": None, "trackKnown": False, "ocrSaved": False,
+                "ocrTries": 0, "ocrLastMs": -10000}
+
+    def _debounced(self, key, candidate, need=2):
+        prev, count = self.stable.get(key, (None, 0))
+        count = count + 1 if candidate == prev else 1
+        self.stable[key] = (candidate, count)
+        return candidate if count >= need else None
+
+    def _debounced_ms(self, key, candidate, ms, hold=130):
+        """Time-based debounce: accept once the SAME candidate has been seen
+        for `hold` ms. Frame-count debounce under-detects live: when the loop
+        drops to ~12fps (clip encoding, OCR) 5 frames = 400ms+, and quick coin
+        pickups never held that long. Gaps (frames below match threshold)
+        don't reset the timer — only a DIFFERENT candidate does."""
+        prev, since = self.stable.get(key, (None, None))
+        if candidate != prev or since is None:
+            self.stable[key] = (candidate, ms)
+            return None
+        return candidate if ms - since >= hold else None
+
+    # -- per-frame ------------------------------------------------------------
+    def feed(self, frame, fno):
+        ms = int(fno / self.fps * 1000)
+        if self.state == "MENU":
+            self._menu_frame(frame, fno, ms)
+        elif self.state == "ARMED":
+            self._armed_frame(frame, fno, ms)
+        elif self.state == "RACING":
+            self._racing_frame(frame, fno, ms)
+
+    def _confirm_screen_cc(self, frame, thr=0.7):
+        """Track-confirm screen gate: the cc banner+badge agreement IS the
+        gate. (The cc-toggle hint template does not match live captures — the
+        bottom hint bar is right-aligned and shifts with the hint count, so it
+        is unreliable; measured max 0.375 on a live recording while banner/
+        badge/buttons all matched 0.97+.) Requires a clear winner between the
+        two cc classes.
+
+        Menu build-order shortcut: the KNOWN cc is checked first; a strong hit
+        (>=0.85 min of banner+badge) accepts without scoring the other class
+        — halves the per-frame template work on the common browsing frames.
+        A toggle to the other class drops this score, falling back to the
+        full two-class comparison on that same frame."""
+        m = self.tdb
+        known = self.ctx.get("cc")
+        if known in ("150", "200"):
+            spec = self.flow["ccMode"][known]
+            s = min(m.corr(frame, spec["banner"], 1), m.corr(frame, spec["badge"], 1))
+            if s >= 0.85:
+                return known
+        scores = {}
+        for cc in ("150", "200"):
+            spec = self.flow["ccMode"][cc]
+            scores[cc] = min(m.corr(frame, spec["banner"], 1), m.corr(frame, spec["badge"], 1))
+        top, other = sorted(scores, key=scores.get, reverse=True)
+        if scores[top] >= thr and scores[top] - scores[other] >= 0.03:
+            return top
+        return None
+
+    def _menu_cc(self, frame, thr=0.72):
+        """Menu-phase cc gate from the track-name BANNER alone (006 blue=150cc,
+        007 red=200cc). The banner sits at the bottom on BOTH the cc-confirm
+        screen AND the ghost menu, so the track + cc are read on both — unlike
+        banner+badge, whose badge only exists on the cc screen (that gap made a
+        clip starting at the ghost menu miss the track). The two banners are
+        opposite colours so the 150/200 margin is huge (>1.0); off-menu the
+        banner stays < 0.72 (race max 0.71) and this is only called in MENU."""
+        m = self.tdb
+        b150 = m.corr(frame, T + "menu_banner_150cc", 1)
+        b200 = m.corr(frame, T + "menu_banner_200cc", 1)
+        best = max(b150, b200)
+        if best < thr:
+            return None
+        # reject the CUP-SELECT screen. Its cup-name banner (005) sits at the
+        # SAME position as the cc track banners (006/007) and cross-matches
+        # them at ~0.86, so the cup label ("Paddenstoelbeker") would be OCR'd
+        # and fuzzy-matched to a track (Mushroom Cup -> Wii Mushroom Gorge).
+        # The 005 banner wins on the picker (0.88-0.92 vs 006 0.85-0.87) and
+        # loses on the real confirm/ghost screen (0.70 vs 006 0.96-1.00), so
+        # requiring the cc banner to beat 005 cleanly separates them. This
+        # keeps the ghost-menu read (006 high, 005 low there) intact.
+        if m.corr(frame, T + "menu_banner_cup_select", 1) >= best:
+            return None
+        return "150" if b150 >= b200 else "200"
+
+    def _menu_frame(self, frame, fno, ms):
+        m = self.tdb
+        # cup / track PICKER resets the locked context (the only place the track
+        # can change). Primary signal: the cup-select banner (005) at >=0.80.
+        # This is far more reliable than the L/R bumper hints, whose LEFT hint
+        # (000) scores only 0.76 on live captures and misses the 0.8 gate -> the
+        # reset never fired -> the track FROZE: OCR stops after 20 reads and ONLY
+        # a context reset re-arms it, so a newly-picked track kept the old name
+        # (cc/mode still updated because they don't depend on the reset).
+        if m.match(frame, T + "menu_banner_cup_select", 0.80) or \
+                (m.match(frame, T + "menu_button_l") and m.match(frame, T + "menu_button_r")):
+            self.ctx = self._fresh_context()
+            return
+        # cc from banner+badge (the reliable in-game source: the 150/200 badge
+        # is on-screen in the normal flow). Banner alone is NOT used for cc —
+        # the 200cc banner (red) mis-matches on transition frames (measured on
+        # the Baby Park menus), so it would flip a 150 run to 200.
+        cc = self._confirm_screen_cc(frame)
+        if cc is not None:
+            self.ctx["cc"] = cc
+        # track + mode gate: banner-only, so the ghost menu (no cc badge) ALSO
+        # reads the track. The banner is on both the cc screen and the ghost
+        # menu; the OCR quality race guards against transition-frame garbage.
+        # cc for the OCR-zone lookup falls back to the banner colour when no
+        # confirmed cc yet (the track-name zone is identical for both banners).
+        banner_cc = cc or self._menu_cc(frame)
+        if banner_cc is not None:
+            # solo/ghost from the highlighted option row (same gated frames).
+            # ARGMAX with a margin: both rows can clear 0.7 at once, and the
+            # old "last >= 0.7 wins" made the mode flap solo/ghost per frame
+            gm = self.flow["ghostMode"]
+            row = m.templates[gm["template"]][0]
+            best_mode, best_c, second = None, 0.0, 0.0
+            for mode, a in gm["anchors"].items():
+                shifted = Template.__new__(Template)
+                shifted.__dict__ = dict(row.__dict__)
+                shifted.anchor = a
+                c = shifted.corr(frame)
+                if c > best_c:
+                    best_mode, best_c, second = mode, c, best_c
+                elif c > second:
+                    second = c
+            if best_mode and best_c >= 0.7 and best_c - second >= 0.02:
+                self.ctx["mode"] = best_mode
+            # OCR immediately on gated frames (rate-limited): the track name
+            # can flash by in <1s (track grid before a quick start), so a
+            # stability wait misses it. The quality race protects against
+            # mid-fade garbage: a read only replaces the stored name at equal
+            # or better match ratio, so ties resolve to the LATEST read — the
+            # track the user actually confirms. Empty reads cost no retry.
+            if self.ctx["ocrTries"] < 20 and ms - self.ctx["ocrLastMs"] >= 700:
+                got_text = self._save_ocr_zones(frame, self.flow["ccMode"][banner_cc]["banner"], ms)
+                self.ctx["ocrSaved"] = True
+                self.ctx["ocrLastMs"] = ms
+                if got_text:
+                    self.ctx["ocrTries"] += 1
+        # arming: ANY countdown digit visible (3, 2 or 1). The live real-time
+        # pipeline can drop the brief "3" (~1 s window) during the load->race
+        # transition, so keying arm on "3" alone silently misses races; "2"/"1"
+        # are equally valid start evidence (measured 0.975 on a live "2") and
+        # the race clock still starts on the GO signal, not on the digit.
+        cid, _ = m.best_state(frame, self.flow["raceStart"]["countdownSequence"], 0.8)
+        if cid is not None:
+            self._arm(fno, ms, frame)
+
+    def _arm(self, fno, ms, frame):
+        m = self.tdb
+        rs = self.flow["raceStart"]
+        # corroborate the countdown with the race-start HUD, but tolerate one
+        # miss: the coin/lap icons animate in during the countdown and often sit
+        # just under threshold on the exact digit frame (measured coins_00 0.66
+        # on a clean live "2"). >=2 of the 3 anchors is decisive once paired
+        # with the already-matched giant central countdown digit.
+        hud = [r for r in rs["requiresAllOf"] if "countdown" not in r]
+        if sum(m.match(frame, r, 0.7) for r in hud) < 2:
+            return
+        lap_id, _ = m.best_state(frame, rs["requiresOneOf"], 0.7)
+        if self.run:  # in-race restart: close current run as aborted
+            self._close_run(aborted=True, reason="restart", ms=ms)
+        laps = 7 if (lap_id and "lap7" in lap_id) else 3
+        # the 1/3-vs-1/7 counter can lie on live captures (Switch upscaling
+        # smears the thin segments; measured lap7 0.986 vs lap3 0.926 on a
+        # clear "1/3"). A HIGH-confidence resolved track (ratio >= 0.9 — a
+        # 0.7-level misread once cascaded 7->3 wrongly) may override it; the
+        # result reader also cross-checks via the lap sum (runner fallback).
+        tn = self.ctx.get("trackName") or {}
+        if tn.get("trackId") and float(tn.get("ratio") or 0.0) >= 0.9:
+            seven = set(self.flow.get("lapCount", {}).get("sevenLapTrackIds") or [])
+            laps = 7 if tn["trackId"] in seven else 3
+        self.run = {
+            "run": len(self.runs) + 1,
+            "context": dict(self.ctx),
+            "lapCount": laps,
+            "armedAtMs": ms,
+            "goAtMs": None,
+            "events": [],
+            "coins": 0, "lap": 1, "mushrooms": 3,
+            "finished": False,
+        }
+        self.state = "ARMED"
+
+    def _armed_frame(self, frame, fno, ms):
+        m = self.tdb
+        go = self.flow["raceStart"]["goSignal"]["template"]
+        if m.match(frame, go, 0.75):
+            self.run["goAtMs"] = ms
+            self.run["events"].append({"t": 0, "type": "go"})
+            self.state = "RACING"
+            self.hud_lost_since = None
+            self.ring_lost_since = None
+            return
+        # armed but countdown vanished without GO for 6s -> back to menu
+        if ms - self.run["armedAtMs"] > 6000:
+            cds = self.flow["raceStart"]["countdownSequence"]
+            if not any(m.match(frame, c, 0.7) for c in cds):
+                self._close_run(aborted=True, reason="countdown_vanished", ms=ms)
+                self.state = "MENU"
+
+    def _racing_frame(self, frame, fno, ms):
+        m = self.tdb
+        r = self.run
+        rel = ms - r["goAtMs"]
+
+        # finish gate: a result screen can ONLY exist once the in-race HUD is
+        # gone, so the whole finish block (sidebar + banners) is checked only
+        # while the HUD is absent. Measured: the sidebar templates (best_state,
+        # search=2) NEVER match with the HUD up (max 0.27 over thousands of race
+        # frames) and the 3 banner matches likewise — together the bulk of the
+        # per-frame correlation, all wasted during normal racing. Gating them on
+        # hud_lost (set on the previous frame) costs one frame of latency, which
+        # is nothing next to the ~3s the result screen takes to build.
+        hud_gone = self.hud_lost_since is not None
+        sid = None
+        if hud_gone:
+            # sidebar = primary evidence; lap-index circles = backup, gated
+            # harder still (24-template stack is expensive): a sustained HUD-loss
+            # (>=400ms, not a 1-frame ghost-occlusion dip) past a race-time floor.
+            fin = self.flow["finish"]["gate"]["anyOf"]
+            sid, _ = m.best_state(frame, fin, 0.72, search=2)
+            if sid is None and self.lapindex and ms - self.hud_lost_since >= 400 and rel >= 20000:
+                if max(t.corr(frame, search=2) for t in self.lapindex) >= 0.80:
+                    sid = "lapindex_stack"
+            # canonical discrete-slot probe backup: the baked stack misses the
+            # new-record footer layout (circle at y=92); the probe checks the
+            # fixed top/bottom slots incl. the -30 offset and locks the player
+            # circle at ~0.96 there. Gate identically (sustained HUD-loss + late).
+            if sid is None and ms - self.hud_lost_since >= 400 and rel >= 20000:
+                cp, yp, _slot = self._result_probe._match_slot(frame, "player", r["lapCount"])
+                if yp is not None and cp >= 0.85:
+                    sid = "result_laps"
+        if sid and self._debounced("finish", True, 2):
+            r["events"].append({"t": rel, "type": "finish", "sidebar": sid.split(".")[-1]})
+            for key, ref in (("ghostBeaten", "won"), ("ghostLost", "lost"), ("newRecord", "new_record")):
+                tid = self.flow["finish"]["banners"].get(key)
+                if isinstance(tid, str) and m.match(frame, tid, 0.7):
+                    r["events"].append({"t": rel, "type": f"banner_{ref}"})
+            self._close_run(aborted=False, ms=ms)
+            self.state = "MENU"
+            return
+
+        # finish banners can appear a MOMENT BEFORE the sidebar, while the HUD is
+        # still fading — so unlike the sidebar they can't be gated on hud_gone
+        # (that dropped them). They only ever appear near the finish though, so
+        # gate on a race-time floor: no banner can show in the first ~15s, which
+        # skips the whole early race (the frames that dominate the count) while
+        # still catching every real finish banner.
+        if rel >= 15000:
+            for key, name in (("ghostBeaten", "banner_won"), ("ghostLost", "banner_lost"),
+                              ("newRecord", "banner_new_record")):
+                tid = self.flow["finish"]["banners"].get(key)
+                if isinstance(tid, str) and m.match(frame, tid, 0.75):
+                    if self._debounced(name, True, 2) and not any(
+                            e["type"] == name for e in r["events"]):
+                        r["events"].append({"t": rel, "type": name})
+
+        # coins: read the counter's LAST digit on its diff-region (subset-safe:
+        # fixes the 7-in-3 miss) + orange colour for 10. Small gated region ->
+        # ~0.2 margin, so a plain read suffices. TIME-based debounce (~130ms) so
+        # live frame drops don't stretch the hold and miss quick pickups.
+        val, _ = m.read_coins(frame)
+        if val is not None:
+            if self._debounced_ms("coins", val, ms, 130) == val and val != r["coins"]:
+                r["events"].append({"t": rel, "type": "coin", "from": r["coins"], "to": val})
+                r["coins"] = val
+
+        # laps: strictly increasing BY ONE, so only the NEXT lap needs checking —
+        # that strong prior allows a lower threshold (the ghost sometimes drives
+        # through the counter corner and depresses the correlation). search=2:
+        # the live lap counter sits a couple of px off the baked anchor, so
+        # search=0 missed real crossings (measured lap "2/3" 0.60@s0 vs 0.74@s2)
+        # -> whole runs got zero lap events. Only 2 templates are checked, so the
+        # wider sweep costs ~0.5ms/frame — negligible next to the ~9ms racing mean.
+        fam = LAP7 if r["lapCount"] == 7 else LAP3
+        lap_seen = m.corr(frame, fam[r["lap"] - 1], search=2) >= 0.6
+        if r["lap"] < r["lapCount"]:
+            c_next = m.corr(frame, fam[r["lap"]], search=2)  # fam is 1-based
+            lap_seen = lap_seen or c_next >= 0.6
+            if c_next >= 0.66 and self._debounced("lap", r["lap"] + 1, 3):
+                r["lap"] += 1
+                r["events"].append({"t": rel, "type": "lap", "lap": r["lap"]})
+
+        # mushrooms: count states + use triggers + ring-exit
+        rules = self.flow["raceRules"]["mushrooms"]
+        for trig, name in ((rules["useTriggers"]["3to2"], "mushroom_use_3to2"),
+                           (rules["useTriggers"]["2to1"], "mushroom_use_2to1")):
+            if m.match(frame, trig, 0.8) and self._debounced(name, True, 2):
+                if not any(e["type"] == name for e in r["events"]):
+                    r["events"].append({"t": rel, "type": name})
+        mid, _ = m.best_state(frame, MUSH, 0.78)
+        if mid is not None:
+            n = int(mid.rsplit("_", 1)[1])
+            if self._debounced("mush", n, 3) == n and n < r["mushrooms"]:
+                r["events"].append({"t": rel, "type": "mushrooms", "from": r["mushrooms"], "to": n})
+                r["mushrooms"] = n
+        ring = m.match(frame, rules["ring"], 0.7)
+        if r["mushrooms"] == 1:
+            if ring:
+                self.ring_lost_since = None
+            else:
+                self.ring_lost_since = self.ring_lost_since or ms
+                if ms - self.ring_lost_since > 350:
+                    r["events"].append({"t": rel, "type": "mushroom_use_1to0_ring_exit"})
+                    r["mushrooms"] = 0
+                    self.ring_lost_since = None
+
+        # abort detection: race HUD gone for 3s, or a menu gate reappears.
+        # A seen finish banner means the line WAS crossed: the HUD legitimately
+        # disappears while the result screen builds up (sidebar can take ~3s),
+        # so allow 10s then close honestly as "result screen missed" instead
+        # of pretending the run was quit.
+        hud_alive = val is not None or lap_seen or ring
+        pause = any(m.match(frame, p, 0.75) for p in self.flow["pause"]["hintStates"])
+        have_banner = any(e["type"].startswith("banner_") for e in r["events"])
+        # A NEW RECORD plays a long celebration (new-ghost creation) before the
+        # result screen settles — measured ~15-17s after the HUD goes, vs ~a few
+        # seconds for a normal finish. The result-screen finish gate (sidebar /
+        # lap-index) can only fire once that screen is up, so give a new-record
+        # run a much wider abort window or it aborts as "result_skipped" and the
+        # times are never read (seen live: 7-lap win + new record).
+        have_record = any(e["type"] == "banner_new_record" for e in r["events"])
+        if hud_alive or pause:
+            self.hud_lost_since = None
+        else:
+            self.hud_lost_since = self.hud_lost_since or ms
+            budget = 25000 if have_record else (10000 if have_banner else 3000)
+            if ms - self.hud_lost_since > budget:
+                self._close_run(aborted=True,
+                                reason="result_skipped" if have_banner else "hud_lost", ms=ms)
+                self.state = "MENU"
+                return
+        # menu-gate abort: cup screen, or a DEBOUNCED confirm screen at a
+        # stricter threshold — a single race frame that happens to correlate
+        # with the banner/badge must never abort a run (seen on Baby Park)
+        on_confirm = self._confirm_screen_cc(frame, thr=0.8) is not None
+        confirm_stable = on_confirm and self._debounced("abort_confirm", True, 3)
+        if not on_confirm:
+            self.stable.pop("abort_confirm", None)
+        if (m.match(frame, T + "menu_button_l") and m.match(frame, T + "menu_button_r")) or \
+                confirm_stable:
+            self._close_run(aborted=True,
+                            reason="result_skipped" if have_banner else "menu_gate", ms=ms)
+            self.ctx = self._fresh_context()
+            self.state = "MENU"
+            return
+        # a fresh countdown while racing = restart
+        if m.match(frame, T + "countdown_3", 0.85):
+            self._arm(fno, ms, frame)
+
+    def _save_ocr_zones(self, frame, banner_id, ms=0):
+        slug = banner_id.split(".")[-1]
+        zones = self.tdb.ocr_zones.get(slug, [])
+        run_no = len(self.runs) + 1
+        self.out.mkdir(parents=True, exist_ok=True)
+        texts = []
+        name_crop = None
+        for i, z in enumerate(zones):
+            x1, x2 = z["x"], z["x"] + z["w"]
+            if z["role"] == "track_name":
+                # full name strip INCLUDING the console-prefix block: retro
+                # names render as "SNES | Bowsers Kasteel 3" with the prefix
+                # at ~x336-392, left of the old zone (x480+). The database
+                # names carry the prefix, so the merged read matches exactly.
+                # Right edge stays before the track thumbnail (~x840).
+                # Measured on a live confirm frame (3DS Rosalina's IJsplaneet).
+                x1, x2 = 310, min(frame.shape[1], 838)
+            crop = frame[z["y"]:z["y"] + z["h"], x1:x2]
+            p = self.out / f"run_{run_no:02d}_ocr_{z['role']}_{i}.png"
+            cv2.imwrite(str(p), cv2.cvtColor(crop, cv2.COLOR_RGB2BGR))
+            if self._reader and z["role"] in ("track_name", "cup_name"):
+                if z["role"] == "track_name":
+                    name_crop = crop
+                res = self._reader.readtext(crop)
+                texts.append(" ".join(x[1] for x in res))
+        name = texts[0].strip() if texts else ""
+        if len(name) < 3:
+            return False
+        tn = self._match_track(name)
+        # diagnosis trail: every read (raw text + match + ratio), capped
+        reads = self.ctx.setdefault("ocrReads", [])
+        reads.append({"ms": ms, "raw": tn["raw"], "trackId": tn["trackId"], "ratio": tn["ratio"]})
+        del reads[:-20]
+        # quality race across retries: the read with the best match ratio
+        # wins; only a confident ratio (>=0.80) stops further retries
+        prev = self.ctx.get("trackName") or {}
+        prev_tid = prev.get("trackId")
+        if tn["ratio"] >= max(0.70, float(prev.get("ratio") or 0.0)):
+            self.ctx["trackName"] = tn
+        elif not prev:
+            self.ctx["trackName"] = {"raw": tn["raw"], "trackId": None, "ratio": tn["ratio"]}
+        # a read that CHANGES the resolved track gets its crop preserved —
+        # the evidence for "why did it briefly say Mushroom Gorge?"
+        new_tid = (self.ctx.get("trackName") or {}).get("trackId")
+        if new_tid != prev_tid and name_crop is not None:
+            tag = (new_tid or "none").split(".")[-1]
+            cv2.imwrite(str(self.out / f"run_{run_no:02d}_ocr_switch_{tag}.png"),
+                        cv2.cvtColor(name_crop, cv2.COLOR_RGB2BGR))
+        # informational only — OCR keeps running while menus are visible so
+        # the LATEST equal-or-better read wins (the track the user confirms)
+        self.ctx["trackKnown"] = bool((self.ctx.get("trackName") or {}).get("trackId"))
+        return True
+
+    def _match_track(self, raw):
+        import difflib
+        names = {}
+        for t in self.tdb.db["collections"]["tracks"]:
+            for lang in ("en-US", "en-GB", "nl-NL"):
+                names[t["names"][lang]] = t["id"]
+        hit = difflib.get_close_matches(raw, list(names), n=1, cutoff=0.5)
+        ratio = difflib.SequenceMatcher(None, raw.lower(), hit[0].lower()).ratio() if hit else 0.0
+        return {"raw": raw, "trackId": names[hit[0]] if hit and ratio >= 0.70 else None,
+                "ratio": round(ratio, 3)}
+
+    def _close_run(self, aborted, ms, reason=None):
+        r = self.run
+        if not r:
+            return
+        r["aborted"] = aborted
+        if reason:
+            r["abortReason"] = reason
+        r["endMs"] = ms
+        r["finished"] = not aborted
+        self.runs.append(r)
+        self.run = None
+        self.stable.clear()
+
+    def finalize(self, ms):
+        if self.run:
+            self._close_run(aborted=True, reason="video_end", ms=ms)

@@ -1,0 +1,1394 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiveTrial — MK8DX Time Trials</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏁</text></svg>">
+<script>/* apply saved theme before first paint (no flash) */
+(() => { const t = localStorage.getItem("lt-theme"); if (t) document.documentElement.dataset.theme = t; })();
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-1: #fffdf6; --page: #f5f2e8;
+    --ink-1: #1c1a14; --ink-2: #565348; --ink-muted: #8d8a7c;
+    --grid: #e6e2d3; --baseline: #c9c5b3; --border: rgba(28,26,20,0.11);
+    --player: #2a78d6; --ghost: #e8622a;
+    --good-text: #0f8c31; --bad-text: #d03b3b; --gold: #dfa000;
+    --tile: #ffffff; --tile-2: #faf8ef;
+    --chip-ink: #ffffff;
+    /* cc colors measured from the in-game menu banners:
+       006_menu_banner_150cc.png = #358bee, 007_menu_banner_200cc.png = #e7738b
+       (200cc slightly deepened for white-text contrast) */
+    --cc150: #358bee; --cc200: #dd5b78;
+    --state-menu: #4d9de0; --state-armed: #f0a41c; --state-racing: #23a04b; --state-reading: #8f56f0;
+    --rainbow: linear-gradient(90deg,#e6194b,#f58231,#ffd028,#3cb44b,#4363d8,#911eb4);
+    --shadow-1: 0 1px 3px rgba(28,26,20,.08);
+    --shadow-2: 0 4px 14px rgba(28,26,20,.13);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface-1: #191c30; --page: #0f1122;
+    --ink-1: #f2f3fa; --ink-2: #b8bcd4; --ink-muted: #7e829e;
+    --grid: #272b45; --baseline: #363b5c; --border: rgba(242,243,250,0.11);
+    --player: #4a95ef; --ghost: #ff7a3d;
+    --good-text: #35cf62; --bad-text: #ff7070; --gold: #ffc233;
+    --tile: #202440; --tile-2: #1b1e37;
+    --chip-ink: #ffffff;
+    --shadow-1: 0 1px 3px rgba(0,0,0,.3);
+    --shadow-2: 0 5px 18px rgba(0,0,0,.45);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --surface-1: #191c30; --page: #0f1122;
+      --ink-1: #f2f3fa; --ink-2: #b8bcd4; --ink-muted: #7e829e;
+      --grid: #272b45; --baseline: #363b5c; --border: rgba(242,243,250,0.11);
+      --player: #4a95ef; --ghost: #ff7a3d;
+      --good-text: #35cf62; --bad-text: #ff7070; --gold: #ffc233;
+      --tile: #202440; --tile-2: #1b1e37;
+      --shadow-1: 0 1px 3px rgba(0,0,0,.3);
+      --shadow-2: 0 5px 18px rgba(0,0,0,.45);
+    }
+  }
+  :root.notrans *, :root.notrans { transition: none !important; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink-1);
+         font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  /* subtle checkered-flag wash behind everything (Mario Kart flavor, whisper-quiet) */
+  body::before { content: ""; position: fixed; inset: 0 0 auto 0; height: 340px; pointer-events: none; z-index: 0;
+    background: repeating-conic-gradient(currentColor 0% 25%, transparent 0% 50%) 0 0/28px 28px;
+    color: var(--ink-1); opacity: .022;
+    -webkit-mask-image: linear-gradient(180deg,#000,transparent); mask-image: linear-gradient(180deg,#000,transparent); }
+  header, #livewrap, .layout { position: relative; z-index: 1; }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 11px 20px 10px;
+           flex-wrap: wrap; background: var(--surface-1);
+           border-bottom: 1px solid var(--border); position: relative; }
+  header::after { content: ""; position: absolute; left: 0; right: 0; bottom: -3px; height: 3px;
+                  background: var(--rainbow); opacity: .85; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 800; letter-spacing: .01em; font-style: italic; }
+  header h1 .flag { font-style: normal; margin-right: 2px; }
+  header .sub { color: var(--ink-2); font-size: 13px; font-weight: 600; }
+  header .sub .livemark { color: var(--bad-text); font-weight: 800; }
+  header .hbtn { background: var(--tile); border: 1px solid var(--border); color: var(--ink-2);
+                 border-radius: 99px; padding: 5px 13px; cursor: pointer; font: inherit; font-weight: 600;
+                 transition: transform .12s, box-shadow .12s, color .12s; }
+  header .hbtn:hover { transform: translateY(-1px); box-shadow: var(--shadow-1); color: var(--ink-1); }
+  header .hbtn.on { color: var(--chip-ink); background: var(--player); border-color: transparent; }
+  header .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 99px; overflow: hidden; }
+  header .seg button { border: 0; background: var(--tile); color: var(--ink-muted); font: inherit;
+                       font-weight: 700; padding: 5px 11px; cursor: pointer; }
+  header .seg button.on { background: var(--player); color: var(--chip-ink); }
+  header .spacer { margin-left: auto; }
+  .lanchip { font-size: 12px; color: var(--ink-2); border: 1px dashed var(--border);
+             border-radius: 99px; padding: 4px 11px; background: var(--tile); }
+
+  .layout { display: grid; grid-template-columns: 316px 1fr; gap: 16px;
+            padding: 16px 20px; max-width: 1340px; margin: 0 auto; }
+  @media (max-width: 940px) { .layout { grid-template-columns: 1fr; } }
+
+  /* ------- chips & badges ------- */
+  .badge { font-size: 11.5px; font-weight: 650; padding: 2px 9px; border-radius: 99px;
+           border: 1px solid var(--border); color: var(--ink-2); white-space: nowrap;
+           background: var(--tile); display: inline-flex; align-items: center; gap: 4px; }
+  .badge.won  { color: #fff; background: var(--good-text); border-color: transparent; }
+  .badge.lost { color: #fff; background: var(--bad-text);  border-color: transparent; }
+  .badge.rec  { color: #4a3200; background: linear-gradient(110deg, #ffd028 30%, #fff3b0 50%, #ffd028 70%);
+                background-size: 200% 100%; border-color: transparent; font-weight: 800;
+                animation: shine 2.6s linear infinite; }
+  @keyframes shine { to { background-position: -200% 0; } }
+  .badge.ccb { color: #fff; border-color: transparent; font-weight: 750; letter-spacing: .02em; }
+  /* run-confidence chip: at-a-glance "is this run captured correctly?" */
+  .conf { font-size: 11px; font-weight: 750; padding: 2px 8px; border-radius: 99px;
+          white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;
+          border: 1px solid transparent; cursor: help; }
+  .conf.cok   { color: var(--good-text); background: color-mix(in srgb, var(--good-text) 15%, transparent);
+                border-color: color-mix(in srgb, var(--good-text) 40%, transparent); }
+  .conf.cwarn { color: var(--bad-text);  background: color-mix(in srgb, var(--bad-text) 14%, transparent);
+                border-color: color-mix(in srgb, var(--bad-text) 40%, transparent); }
+  .badge.cc150 { background: var(--cc150); } .badge.cc200 { background: var(--cc200); }
+  .badge .bic { height: 13px; }
+
+  /* ------- left column ------- */
+  .viewtabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .viewtabs button { flex: 1; background: var(--tile); border: 1px solid var(--border);
+                     border-radius: 99px; padding: 7px 0; cursor: pointer; font: inherit;
+                     color: var(--ink-2); font-weight: 650; transition: transform .12s, box-shadow .12s; }
+  .viewtabs button:hover { transform: translateY(-1px); box-shadow: var(--shadow-1); }
+  .viewtabs button.on { color: var(--chip-ink); background: var(--player); border-color: transparent; }
+  .filters { display: flex; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; font-size: 12.5px; }
+  .filters label { display: inline-flex; gap: 5px; align-items: center; color: var(--ink-2); cursor: pointer; }
+  .filters input { accent-color: var(--player); }
+  .runlist { display: flex; flex-direction: column; gap: 8px; }
+  .sesshead { color: var(--ink-muted); font-size: 11.5px; text-transform: uppercase; font-weight: 700;
+              letter-spacing: .07em; margin: 10px 2px 0; display: flex; align-items: center; gap: 8px; }
+  .sesshead::after { content: ""; flex: 1; height: 1px; background: var(--grid); }
+  .runcard { background: var(--tile); border: 1px solid var(--border); border-radius: 12px;
+             padding: 9px 11px; cursor: pointer; display: flex; gap: 10px; align-items: center;
+             position: relative; transition: transform .12s, box-shadow .12s, border-color .12s; }
+  .runcard:hover { transform: translateY(-1px); box-shadow: var(--shadow-2); }
+  .runcard.sel { border-color: var(--player); box-shadow: inset 3px 0 0 var(--player), var(--shadow-1);
+                 background: color-mix(in srgb, var(--player) 9%, var(--tile)); }
+  .runcard .thumb { width: 74px; height: 42px; border-radius: 8px; object-fit: cover;
+                    background: var(--grid); flex: none; }
+  .thumb.ph { display: flex; align-items: center; justify-content: center; color: var(--ink-muted);
+              font-weight: 800; font-size: 17px;
+              background: repeating-conic-gradient(var(--grid) 0% 25%, var(--tile-2) 0% 50%) 0 0/14px 14px; }
+  .runcard .track { font-weight: 700; font-size: 13.5px; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .runcard .track .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cupic { height: 17px; flex: none; filter: drop-shadow(0 1px 1px rgba(0,0,0,.25)); }
+  .runcard .meta { color: var(--ink-2); font-size: 12px; display: flex; gap: 7px; margin-top: 3px;
+                   flex-wrap: wrap; align-items: center; }
+  .runcard .meta .t { font-variant-numeric: tabular-nums; font-weight: 650; }
+  .runcard .archbtn { position: absolute; top: 4px; right: 6px; border: 0; background: none;
+                      color: var(--ink-muted); cursor: pointer; font-size: 13px; padding: 2px; display: none; }
+  .runcard:hover .archbtn { display: block; }
+  .runcard.arch { opacity: .55; }
+
+  /* ------- tracks view ------- */
+  .trackrow { background: var(--tile); border: 1px solid var(--border); border-radius: 12px;
+              padding: 10px 12px; cursor: pointer; transition: transform .12s, box-shadow .12s; }
+  .trackrow:hover { transform: translateY(-1px); box-shadow: var(--shadow-2); }
+  .trackrow .toprow { display: flex; gap: 8px; align-items: center; min-width: 0; }
+  .trackrow .nm { font-weight: 700; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis;
+                  white-space: nowrap; flex: 1; }
+  .trackrow .pbrow { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; }
+  .trackrow .pb { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; font-style: italic; }
+  .trackrow .att { color: var(--ink-muted); font-size: 12px; }
+  .trackrow .subrow { display: flex; align-items: center; gap: 8px; margin-top: 5px; flex-wrap: wrap;
+                      color: var(--ink-2); font-size: 12px; }
+  .trackrow .subrow b { font-variant-numeric: tabular-nums; }
+  .trackrow svg { flex: none; }
+  .wrchip { font-size: 11.5px; font-weight: 700; border-radius: 99px; padding: 1px 8px;
+            color: var(--chip-ink); background: var(--ink-muted); font-variant-numeric: tabular-nums; }
+  .wrchip.close { background: var(--gold); color: #4a3200; }
+
+  /* ------- detail ------- */
+  .detail { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .panel { background: var(--surface-1); border: 1px solid var(--border);
+           border-radius: 14px; padding: 16px; box-shadow: var(--shadow-1); }
+  .panel h2 { margin: 0 0 10px; font-size: 12.5px; font-weight: 750; color: var(--ink-2);
+              text-transform: uppercase; letter-spacing: .07em; display: flex; align-items: center; gap: 8px; }
+  .panel h2::before { content: ""; width: 16px; height: 8px; border-radius: 3px; background: var(--rainbow); opacity: .9; }
+  .trackbanner { position: relative; border-radius: 13px 13px 0 0; overflow: hidden;
+                 margin: -16px -16px 14px; height: 168px; background-size: cover; background-position: center; }
+  .trackbanner .shade { position: absolute; inset: 0;
+                        background: linear-gradient(180deg, rgba(0,0,0,.08) 10%, rgba(0,0,0,.72)); }
+  .trackbanner .tb { position: absolute; left: 16px; right: 16px; bottom: 11px;
+                     display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .trackbanner .track { color: #fff; font-size: 22px; font-weight: 800; font-style: italic;
+                        text-shadow: 0 1px 8px rgba(0,0,0,.7); display: flex; align-items: center; gap: 9px; }
+  .trackbanner .track .cupic { height: 26px; }
+  .trackbanner .badge { background: rgba(12,12,16,.55); color: #fff; border-color: rgba(255,255,255,.35);
+                        backdrop-filter: blur(3px); }
+  .trackbanner .badge.won { background: var(--good-text); border-color: transparent; }
+  .trackbanner .badge.lost { background: var(--bad-text); border-color: transparent; }
+  .trackbanner .badge.ccb { border-color: transparent; }
+  .trackbanner .badge.cc150 { background: var(--cc150); } .trackbanner .badge.cc200 { background: var(--cc200); }
+  .trackbanner .when { margin-left: auto; color: rgba(255,255,255,.85); font-size: 12px; font-weight: 600;
+                       text-shadow: 0 1px 4px rgba(0,0,0,.8); }
+  .titlebar-plain { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .titlebar-plain .track { font-size: 20px; font-weight: 800; font-style: italic;
+                           display: flex; align-items: center; gap: 8px; }
+
+  .hero { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+  .hero .portrait { width: 92px; height: 92px; object-fit: contain; flex: none;
+                    filter: drop-shadow(0 4px 10px rgba(0,0,0,.3)); }
+  .hero .big { font-size: 46px; font-weight: 900; line-height: 1.02; letter-spacing: .01em;
+               font-style: italic; font-variant-numeric: tabular-nums; }
+  .hero .big.wonc { color: var(--good-text); }
+  .hero .big.recc { background: linear-gradient(100deg, var(--gold), #ffe9a0 45%, var(--gold));
+                    -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero .sub3 { font-size: 13.5px; margin-top: 4px; font-weight: 650; }
+  .hero .medal { font-size: 34px; animation: pop .5s ease-out; }
+  @keyframes pop { 0% { transform: scale(.3); } 70% { transform: scale(1.2); } 100% { transform: scale(1); } }
+  .recap { margin-top: 13px; color: var(--ink-2); font-size: 13.5px; border-top: 1px solid var(--grid); padding-top: 11px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; margin-top: 14px; }
+  .tile { background: var(--tile); border: 1px solid var(--border); border-radius: 12px; padding: 10px 13px; }
+  .tile .k { font-size: 12px; color: var(--ink-2); font-weight: 600; }
+  .tile .v { font-size: 21px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tile .v .of { font-size: 13px; color: var(--ink-muted); font-weight: 600; }
+  .d.good { color: var(--good-text); } .d.bad { color: var(--bad-text); }
+  .d { font-size: 12.5px; }
+  .itemic { height: 19px; vertical-align: -5px; margin-right: 4px; }
+  .aborted-note { background: var(--tile); border: 1px dashed var(--border); border-radius: 12px;
+                  padding: 12px 14px; color: var(--ink-2); margin-top: 12px; }
+
+  /* lap table */
+  table.laps { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  table.laps th { text-align: right; color: var(--ink-muted); font-weight: 700; padding: 4px 10px;
+                  border-bottom: 2px solid var(--grid); font-size: 11.5px; text-transform: uppercase;
+                  letter-spacing: .04em; }
+  table.laps th:first-child { text-align: left; }
+  table.laps td { padding: 5px 10px; border-bottom: 1px solid var(--grid);
+                  font-variant-numeric: tabular-nums; text-align: right; }
+  table.laps td:first-child { text-align: left; color: var(--ink-2); font-weight: 650; white-space: nowrap; }
+  table.laps tbody tr:hover td { background: var(--tile-2); }
+  table.laps tr.total td { font-weight: 800; border-top: 2px solid var(--baseline); border-bottom: 0;
+                           font-size: 14px; }
+  table.laps .best { color: var(--gold); font-weight: 750; white-space: nowrap; }
+  table.laps td.mslot { width: 20px; padding: 4px 1px; text-align: center; }
+  table.laps th.mhead { text-align: center; }
+  table.laps .cplus { color: var(--good-text); width: 40px; }
+  table.laps .cmin { color: var(--bad-text); width: 40px; }
+  table.laps .cend { font-weight: 700; width: 46px; }
+  table.laps th.cplus, table.laps th.cmin { font-size: 13px; font-weight: 800; }
+  .shroomdot { height: 15px; vertical-align: -3px; }
+  .lapswrap { overflow-x: auto; }
+  .obanner { object-fit: contain; filter: drop-shadow(0 2px 4px rgba(0,0,0,.35)); vertical-align: middle; }
+
+  /* loadouts — APK design language (buildDesignResultPanel): yellow YOU /
+     off-white ghost, per-part accent borders, amber "?" for unsure fields */
+  :root { --apk-you: #d9a621; --apk-ghost: #7f8b99; --apk-amber: #b96f00;
+          --acc-character: #f59e0b; --acc-kart: #3b82f6;
+          --acc-wheel: #22c55e; --acc-glider: #a855f7; }
+  :root[data-theme="dark"] { --apk-you: #f6c945; --apk-ghost: #cdd6e0; --apk-amber: #ffc878; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --apk-you: #f6c945; --apk-ghost: #cdd6e0; --apk-amber: #ffc878; }
+  }
+  .loadouts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 720px) { .loadouts { grid-template-columns: 1fr; } }
+  .loadout { background: var(--tile); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+             border-top: 3px solid var(--border); }
+  .loadout.p { border-top-color: var(--apk-you); }
+  .loadout.g { border-top-color: var(--apk-ghost); }
+  .loadout .who { font-weight: 750; display: flex; align-items: center; gap: 7px; }
+  .loadout .who .tag { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em;
+                       border-radius: 99px; padding: 1.5px 9px; }
+  .loadout.p .who .tag { background: var(--apk-you); color: #3a2d00; }
+  .loadout.g .who .tag { background: var(--apk-ghost); color: #1a2029; }
+  .loadout .who .flagic { margin-left: auto; height: 20px; border-radius: 3px; border: 1px solid var(--border); }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
+  .parttiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .ptile { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+  .ptile .pk { font-size: 9.5px; font-weight: 700; text-transform: uppercase;
+               letter-spacing: .06em; color: var(--ink-muted); }
+  .ptile .pbox { width: 58px; height: 44px; border-radius: 8px; background: var(--tile-2);
+                 border: 2px solid var(--border); display: flex; align-items: center;
+                 justify-content: center; }
+  .ptile.character .pbox { border-color: var(--acc-character); }
+  .ptile.kart .pbox { border-color: var(--acc-kart); }
+  .ptile.wheel .pbox { border-color: var(--acc-wheel); }
+  .ptile.glider .pbox { border-color: var(--acc-glider); }
+  .ptile .pbox img { max-width: 48px; max-height: 36px; object-fit: contain; }
+  .ptile .pn { font-size: 11px; font-weight: 700; text-align: center; max-width: 100%;
+               overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ptile .pn.unsure2 { color: var(--apk-amber); }
+  .ptile .ps { font-size: 9.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+  .unsure { font-size: 10.5px; color: var(--bad-text); border: 1px solid currentColor;
+            border-radius: 99px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
+  .evlink { font-size: 12px; color: var(--ink-muted); cursor: pointer; text-decoration: underline dotted; }
+  .evlink:hover { color: var(--ink-1); }
+  .evimg { width: 100%; border-radius: 8px; border: 1px solid var(--border); margin-top: 8px; }
+
+  /* combined stats */
+  .cmpstats { margin-top: 14px; }
+  .cmpstats .legend2 { display: flex; gap: 10px; align-items: center; margin-bottom: 7px;
+                       font-size: 12px; color: var(--ink-2); font-weight: 650; }
+  .cmpstats .sb { display: grid; grid-template-columns: 82px 1fr 78px; gap: 10px; align-items: center;
+                  font-size: 12px; color: var(--ink-2); padding: 3px 0; font-weight: 600; }
+  .cmpstats .bars { position: relative; height: 17px; }
+  .cmpstats .bars.solo { height: 9px; }
+  /* stacked bars: each stat is built from the character/body/tire/glider
+     contribution, in the same accent colors as the tile borders (APK) */
+  .cmpstats .brow { position: absolute; left: 0; right: 0; height: 7px;
+                    border-radius: 4px; overflow: hidden; }
+  .cmpstats .brow.p { top: 0; }
+  .cmpstats .brow.g { bottom: 0; opacity: .6; }
+  .cmpstats .bars.solo .brow.p { top: 1px; }
+  .cmpstats .seg { position: absolute; top: 0; bottom: 0; }
+  .cmpstats .seg.k0 { background: var(--acc-character); }
+  .cmpstats .seg.k1 { background: var(--acc-kart); }
+  .cmpstats .seg.k2 { background: var(--acc-wheel); }
+  .cmpstats .seg.k3 { background: var(--acc-glider); }
+  .cmpstats .tick2 { position: absolute; top: -2px; bottom: -2px; width: 1px;
+                     background: var(--baseline); opacity: .55; }
+  .cmpstats .cap { position: absolute; top: -2px; bottom: -2px; width: 2px; border-radius: 2px; background: var(--baseline); }
+  .cmpstats .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+  .samenote { font-size: 12px; color: var(--ink-muted); margin-top: 8px; }
+
+  /* records */
+  .recrow { display: flex; gap: 12px; align-items: center; padding: 8px 0;
+            border-bottom: 1px solid var(--grid); font-size: 13.5px; flex-wrap: wrap; }
+  .recrow:last-of-type { border-bottom: 0; }
+  .recrow .ric { width: 22px; text-align: center; flex: none; }
+  .recrow .lbl { width: 128px; color: var(--ink-2); flex: none; font-weight: 650; }
+  .recrow .t { font-variant-numeric: tabular-nums; font-weight: 750; }
+  .recrow .gap { font-variant-numeric: tabular-nums; font-size: 12.5px; font-weight: 700;
+                 border-radius: 99px; padding: 1px 9px; background: var(--tile); border: 1px solid var(--border); }
+  .recrow .gap.ahead { color: #fff; background: var(--good-text); border-color: transparent; }
+  .recrow .who2 { color: var(--ink-muted); font-size: 12.5px; }
+
+  .legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--ink-2); margin-bottom: 6px;
+            flex-wrap: wrap; font-weight: 600; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  svg text { font: 11px "Segoe UI", system-ui, sans-serif; fill: var(--ink-muted); }
+  svg .tick { font-variant-numeric: tabular-nums; }
+  .chartwrap { position: relative; }
+  .tooltip { position: absolute; pointer-events: none; display: none; z-index: 5;
+             background: var(--tile); border: 1px solid var(--border); border-radius: 10px;
+             padding: 7px 10px; font-size: 12.5px; box-shadow: var(--shadow-2); white-space: nowrap; }
+  .tooltip b { font-variant-numeric: tabular-nums; }
+
+  table.events { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.events th { text-align: left; color: var(--ink-muted); font-weight: 700; padding: 5px 8px;
+                    border-bottom: 2px solid var(--grid); font-size: 11.5px; text-transform: uppercase;
+                    letter-spacing: .04em; }
+  table.events td { padding: 3.5px 8px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+  .empty { color: var(--ink-2); padding: 40px; text-align: center; }
+  details.evd summary { cursor: pointer; color: var(--ink-2); font-size: 13px; font-weight: 650; }
+  details.evd summary:hover { color: var(--ink-1); }
+  .actions { display: flex; gap: 8px; margin-top: 13px; flex-wrap: wrap; }
+  .actions button { background: var(--tile); border: 1px solid var(--border); color: var(--ink-2);
+                    border-radius: 99px; padding: 6px 14px; cursor: pointer; font: inherit; font-weight: 650;
+                    transition: transform .12s, box-shadow .12s, color .12s; }
+  .actions button:hover { color: var(--ink-1); transform: translateY(-1px); box-shadow: var(--shadow-1); }
+
+  /* live panel */
+  #livewrap { max-width: 1340px; margin: 0 auto; padding: 16px 20px 0; }
+  .livehead { display: flex; align-items: center; gap: 10px; font-weight: 650; flex-wrap: wrap; }
+  .livedot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad-text);
+             animation: pulse 1.4s infinite; flex: none; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .livelabel { font-weight: 800; letter-spacing: .04em; font-style: italic; }
+  .livephase { color: var(--chip-ink); font-weight: 700; font-size: 12.5px; border-radius: 99px;
+               padding: 3px 12px; background: var(--state-menu); transition: background .3s; }
+  .livephase.armed { background: var(--state-armed); animation: pulse 1s infinite; }
+  .livephase.racing { background: var(--state-racing); }
+  .livephase.reading { background: var(--state-reading); }
+  .liveclock { font-variant-numeric: tabular-nums; color: var(--player); font-weight: 900;
+               font-size: 21px; font-style: italic; }
+  .liverow { display: grid; grid-template-columns: minmax(300px, 520px) 1fr; gap: 16px; margin-top: 12px; }
+  @media (max-width: 820px) { .liverow { grid-template-columns: 1fr; } }
+  .liverow img { width: 100%; border-radius: 10px; border: 1px solid var(--border); background: #000;
+                 aspect-ratio: 16/9; object-fit: contain; box-shadow: var(--shadow-1); }
+  .ticker { max-height: 288px; overflow-y: auto; font-size: 13px; }
+  .ticker div { padding: 3.5px 0; border-bottom: 1px solid var(--grid); display: flex; gap: 10px;
+                align-items: baseline; }
+  .ticker .tt { color: var(--ink-muted); font-variant-numeric: tabular-nums; min-width: 52px; flex: none; }
+  .ticker .em { flex: none; width: 20px; text-align: center; }
+  .ticker .waiting { color: var(--ink-muted); border-bottom: 0; font-style: italic; }
+  .tickempty { display: flex; flex-direction: column; gap: 7px; justify-content: center;
+               height: 100%; min-height: 180px; color: var(--ink-muted); font-size: 13px; }
+  .tickempty .step { display: flex; gap: 9px; align-items: center; }
+  .tickempty .step .n { width: 20px; height: 20px; border-radius: 50%; background: var(--tile);
+                        border: 1px solid var(--border); display: inline-flex; align-items: center;
+                        justify-content: center; font-size: 11px; font-weight: 700; flex: none; }
+  .chips { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .recbtn { background: none; border: 1.5px solid var(--bad-text); color: var(--bad-text);
+            border-radius: 99px; padding: 3px 13px; font: inherit; font-weight: 800;
+            cursor: pointer; font-variant-numeric: tabular-nums; }
+  .recbtn.on { background: var(--bad-text); color: #fff; border-color: transparent;
+               animation: pulse 1.2s infinite; }
+  .pillbtn { background: var(--tile); border: 1px solid var(--border); color: var(--ink-2);
+             border-radius: 99px; padding: 3px 12px; cursor: pointer; font: inherit;
+             font-weight: 650; font-size: 12.5px; }
+  .pillbtn.on { background: var(--player); color: var(--chip-ink); border-color: transparent; }
+  .clips { display: flex; gap: 8px; margin-top: 9px; flex-wrap: wrap; font-size: 12px; align-items: center; }
+  .cliplink { color: var(--ink-2); text-decoration: none; border: 1px solid var(--border);
+              border-radius: 99px; padding: 2px 11px; background: var(--tile);
+              font-variant-numeric: tabular-nums; }
+  .cliplink:hover { color: var(--ink-1); border-color: var(--ink-muted); }
+
+  @media print {
+    header, .runlist, #livewrap, .viewtabs, .filters, .actions, details.evd, .archbtn { display: none !important; }
+    .layout { display: block; padding: 0; }
+    .panel { border: 1px solid #ccc; break-inside: avoid; margin-bottom: 10px; box-shadow: none; }
+    body { background: #fff; }
+    body::before { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="flag">🏁</span>LiveTrial</h1>
+  <span class="sub" id="srcinfo"></span>
+  <span class="lanchip" id="lanchip" style="display:none"></span>
+  <span class="spacer"></span>
+  <span class="seg" role="group" aria-label="language">
+    <button id="lang-nl">NL</button><button id="lang-en">EN</button>
+  </span>
+  <button class="hbtn" id="expertbtn"></button>
+  <button class="hbtn" id="themebtn" title="Licht/donker">🌙</button>
+</header>
+<div id="livewrap"></div>
+<div class="layout">
+  <nav>
+    <div class="viewtabs">
+      <button id="tab-runs" onclick="VIEW='runs';render()"></button>
+      <button id="tab-tracks" onclick="VIEW='tracks';render()"></button>
+    </div>
+    <div class="filters" id="filters"></div>
+    <div class="runlist" id="runlist"></div>
+  </nav>
+  <main class="detail" id="detail"><div class="empty">…</div></main>
+</div>
+
+<script>
+"use strict";
+/* =============== i18n =============== */
+const STR = {
+  nl: {
+    runs: "Runs", tracks: "Banen", onlyFinished: "alleen gefinisht", showArchived: "toon gearchiveerd",
+    expert: "expert", finished: "gefinisht", aborted: "gestopt",
+    won: "gewonnen", lost: "verloren", record: "record!", unknownTrack: "Onbekende baan",
+    playerTotal: "Totaaltijd", ghostTotal: "Ghost-tijd", coins: "Munten", mushrooms: "Paddenstoelen",
+    vsGhost: "t.o.v. ghost", lap: "Ronde", laps: "rondes", delta: "Δ ghost", cum: "Δ totaal",
+    coinsShort: "munten", lapTimes: "Rondetijden", loadouts: "Setups", player: "Speler", ghost: "Ghost",
+    timeline: "Munten, paddenstoelen & rondes", records: "Records op deze baan", worldRecord: "Wereldrecord",
+    staffGhost: "Nintendo-ghost", personalBest: "Persoonlijk record", gap: "verschil",
+    eventLog: "Gebeurtenissenlog (tabel)", time: "tijd", event: "gebeurtenis", detail: "detail",
+    abortedNote: "Deze run is voortijdig gestopt — er is geen resultaatscherm, dus geen tijden of setups.",
+    resultSkippedNote: "De finish is gehaald! Maar het resultaatscherm was te kort in beeld om tijden en setups te lezen — laat het na de finish een paar seconden staan.",
+    abortedReason: { hud_lost: "de race werd verlaten of gereset", restart: "de race werd herstart",
+                     menu_gate: "er werd teruggegaan naar het menu", countdown_vanished: "de start ging niet door",
+                     video_end: "het beeld stopte tijdens de race", result_skipped: "" },
+    ev: { go: "GO! — race gestart", finish: "Finish — resultaatscherm", coin: "Munt",
+          lap: "Ronde", mushrooms: "Paddenstoel gebruikt", mushroom_use_3to2: "1e paddenstoel",
+          mushroom_use_2to1: "2e paddenstoel", mushroom_use_1to0_ring_exit: "Laatste paddenstoel",
+          banner_won: "Ghost verslagen 🏅", banner_lost: "Verloren van ghost", banner_new_record: "NIEUW RECORD 🏆" },
+    recapWin: (c, m, d) => `Je pakte ${c} munten, gebruikte ${m} paddenstoel${m === 1 ? "" : "en"} en was ${d} sneller dan je ghost. 🎉`,
+    recapLose: (c, m, d) => `Je pakte ${c} munten, gebruikte ${m} paddenstoel${m === 1 ? "" : "en"} en kwam ${d} tekort op je ghost.`,
+    recapSolo: (c, m) => `Je pakte ${c} munten en gebruikte ${m} paddenstoel${m === 1 ? "" : "en"}.`,
+    attempts: "pogingen", theoBest: "Theoretisch best", copyJson: "kopieer JSON", copied: "gekopieerd ✓",
+    downloadCard: "download run-kaart", printBtn: "print", archive: "archiveer", unarchive: "herstel",
+    unsure: "onzeker", evidence: "toon bewijs", hideEvidence: "verberg bewijs",
+    trackVerified: "gecontroleerd", trackVerifiedTip: "Tijden sluiten en gelezen — deze run klopt",
+    trackCheck: "controleer", trackCheckTip: "Gelezen, maar de laptijden sluiten niet exact — even nakijken",
+    trackingOk: "tracking", trackingTip: "Context vastgelegd — deze run wordt goed opgenomen",
+    liveConnect: "Verbinden…", liveMenus: "In de menu's — kies een baan",
+    liveConfirmed: "Baan gekozen — wachten op de start", liveCountdown: "Aftellen…",
+    liveReading: "Resultaatscherm lezen…", session: "sessie",
+    liveRacing: (l, n, c, m) => `Race bezig — ronde ${l}/${n} · ${c} munten · ${m} paddenstoelen over`,
+    noContext: "nog geen context", waitingEvents: "wachten op gebeurtenissen…", today: "vandaag", yesterday: "gisteren",
+    stepPick: "kies een baan in het spel", stepStart: "start de time trial", stepWatch: "ik registreer alles live",
+    rec: "opnemen", autoClips: "auto-clips per run", clips: "clips",
+    clip: "Clip van deze run", downloadClip: "download clip", noFlag: "geen vlag ingesteld",
+    noRuns: "Nog geen runs — start een time trial, ik kijk mee via de capture-kaart.",
+    speed: "Snelheid", accel: "Acceleratie", weight: "Gewicht", handling: "Besturing", grip: "Grip", miniturbo: "Mini-turbo",
+    identical: "speler en ghost rijden identieke setups", vsWr: "vs WR", bestPossible: "theoretisch best",
+    nameRead: "naamstrip", statsLegendCap: "5,75-limiet",
+  },
+  en: {
+    runs: "Runs", tracks: "Tracks", onlyFinished: "finished only", showArchived: "show archived",
+    expert: "expert", finished: "finished", aborted: "stopped",
+    won: "won", lost: "lost", record: "record!", unknownTrack: "Unknown track",
+    playerTotal: "Total time", ghostTotal: "Ghost time", coins: "Coins", mushrooms: "Mushrooms",
+    vsGhost: "vs ghost", lap: "Lap", laps: "laps", delta: "Δ ghost", cum: "Δ total",
+    coinsShort: "coins", lapTimes: "Lap times", loadouts: "Setups", player: "Player", ghost: "Ghost",
+    timeline: "Coins, mushrooms & laps", records: "Records on this track", worldRecord: "World record",
+    staffGhost: "Nintendo ghost", personalBest: "Personal best", gap: "gap",
+    eventLog: "Event log (table)", time: "time", event: "event", detail: "detail",
+    abortedNote: "This run ended early — there is no result screen, so no times or setups.",
+    resultSkippedNote: "You crossed the finish line! But the result screen was gone too quickly to read times and setups — leave it up a few seconds after finishing.",
+    abortedReason: { hud_lost: "the race was quit or reset", restart: "the race was restarted",
+                     menu_gate: "returned to the menus", countdown_vanished: "the start never happened",
+                     video_end: "the feed stopped mid-race", result_skipped: "" },
+    ev: { go: "GO! — race started", finish: "Finish — result screen", coin: "Coin",
+          lap: "Lap", mushrooms: "Mushroom used", mushroom_use_3to2: "1st mushroom",
+          mushroom_use_2to1: "2nd mushroom", mushroom_use_1to0_ring_exit: "Last mushroom",
+          banner_won: "Ghost beaten 🏅", banner_lost: "Lost to ghost", banner_new_record: "NEW RECORD 🏆" },
+    recapWin: (c, m, d) => `You grabbed ${c} coins, used ${m} mushroom${m === 1 ? "" : "s"} and beat your ghost by ${d}. 🎉`,
+    recapLose: (c, m, d) => `You grabbed ${c} coins, used ${m} mushroom${m === 1 ? "" : "s"} and finished ${d} behind your ghost.`,
+    recapSolo: (c, m) => `You grabbed ${c} coins and used ${m} mushroom${m === 1 ? "" : "s"}.`,
+    attempts: "attempts", theoBest: "Theoretical best", copyJson: "copy JSON", copied: "copied ✓",
+    downloadCard: "download run card", printBtn: "print", archive: "archive", unarchive: "restore",
+    unsure: "unsure", evidence: "show evidence", hideEvidence: "hide evidence",
+    trackVerified: "verified", trackVerifiedTip: "Times close and read — this run checks out",
+    trackCheck: "check", trackCheckTip: "Read, but the lap times don't sum exactly — worth a look",
+    trackingOk: "tracking", trackingTip: "Context captured — this run is being recorded correctly",
+    liveConnect: "Connecting…", liveMenus: "In the menus — pick a track",
+    liveConfirmed: "Track confirmed — waiting for the start", liveCountdown: "Countdown…",
+    liveReading: "Reading result screen…", session: "session",
+    liveRacing: (l, n, c, m) => `Racing — lap ${l}/${n} · ${c} coins · ${m} mushrooms left`,
+    noContext: "no context yet", waitingEvents: "waiting for events…", today: "today", yesterday: "yesterday",
+    stepPick: "pick a track in the game", stepStart: "start the time trial", stepWatch: "I'll record everything live",
+    rec: "record", autoClips: "auto-clips per run", clips: "clips",
+    clip: "Clip of this run", downloadClip: "download clip", noFlag: "no flag set",
+    noRuns: "No runs yet — start a time trial, I'm watching the capture card.",
+    speed: "Speed", accel: "Acceleration", weight: "Weight", handling: "Handling", grip: "Grip", miniturbo: "Mini-turbo",
+    identical: "player and ghost run identical setups", vsWr: "vs WR", bestPossible: "theoretical best",
+    nameRead: "name strip", statsLegendCap: "5.75 cap",
+  },
+};
+let LANG = localStorage.getItem("lt-lang") || "nl";
+let EXPERT = localStorage.getItem("lt-expert") === "1";
+const T = k => STR[LANG][k] ?? STR.en[k] ?? k;
+
+/* =============== helpers =============== */
+const fmtT = ms => {
+  if (ms == null) return "—";
+  const s = ms / 1000, m = Math.floor(s / 60);
+  return `${m}:${(s - m * 60).toFixed(3).padStart(6, "0")}`;
+};
+const fmtD = ms => (ms >= 0 ? "+" : "−") + fmtT(Math.abs(ms));
+const fmtDs = fmtD;  // all deltas in x:xx.xxx (user preference)
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const pretty = id => {
+  if (!id) return "?";
+  const parts = String(id).split(".");
+  let slug = parts[parts.length - 1].replace(/^\d+_/, "");
+  if (parts[0].endsWith("_variant") && parts.length >= 3) slug = slug + " " + parts[1];
+  return slug.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+};
+const dayLabel = ts => {
+  if (!ts) return "?";
+  const d = new Date(ts * 1000), now = new Date();
+  const sameDay = (a, b) => a.toDateString() === b.toDateString();
+  if (sameDay(d, now)) return T("today");
+  const yd = new Date(now); yd.setDate(now.getDate() - 1);
+  if (sameDay(d, yd)) return T("yesterday");
+  return d.toLocaleDateString(LANG === "nl" ? "nl-NL" : "en-GB", { day: "numeric", month: "short" });
+};
+const timeLabel = ts => ts ? new Date(ts * 1000).toLocaleTimeString(LANG === "nl" ? "nl-NL" : "en-GB",
+  { hour: "2-digit", minute: "2-digit" }) : "";
+
+/* =============== data =============== */
+let DATA = { runs: [] }, META = null, SELKEY = null, VIEW = "runs";
+let FILT = { finishedOnly: false, showArchived: false };
+let LAST_SNAP = "", FORCE_RENDER = false, LAST_DETAIL_KEY = "";
+const A = p => p ? "assets/" + p : null;
+const part = id => (META && META.parts && META.parts[id]) || null;
+const partName = id => { const p = part(id); return p ? p.name : pretty(id); };
+const flagOf = id => (META && META.flags && META.flags[id]) || null;
+const trackOf = id => (META && META.tracks && META.tracks[id]) || null;
+const runKey = r => r.key || `${r.source}|${r.run}|${r.goAtMs}`;
+const locName = t => t ? (LANG === "nl" && t.nameNl ? t.nameNl : t.name) : null;
+const ccChip = cc => cc ? `<span class="badge ccb cc${esc(cc)}">${esc(cc)}cc</span>` : "";
+
+async function load() {
+  try {
+    if (!META) META = await (await fetch("api/meta", { cache: "force-cache" })).json();
+  } catch (e) { META = { parts: {}, flags: {}, tracks: {}, items: {}, records: {} }; }
+  try {
+    DATA = await (await fetch("api/runs", { cache: "no-store" })).json();
+  } catch (e) {
+    document.getElementById("detail").innerHTML =
+      `<div class="empty">api/runs unreachable.<br><code>python livetrial\\serve.py</code></div>`;
+    return;
+  }
+  DATA.runs.sort((a, b) => (b.capturedAt || 0) - (a.capturedAt || 0) || b.run - a.run);
+  // re-render only when the run data actually changed: keeps scroll position,
+  // text selection and open <details> intact during live polling
+  const snap = JSON.stringify(DATA.runs) + "|" + DATA.lanUrl;
+  if (snap !== LAST_SNAP || FORCE_RENDER) {
+    LAST_SNAP = snap; FORCE_RENDER = false;
+    render();
+  }
+  updateLive();  // live panel updates in place (no DOM rebuild)
+  if (DATA.live) setTimeout(load, 1500);
+}
+
+/* =============== derived =============== */
+const outcome = r => {
+  const types = (r.events || []).map(e => e.type);
+  if (types.includes("banner_new_record")) return ["rec", T("record")];
+  if (types.includes("banner_won")) return ["won", T("won")];
+  if (types.includes("banner_lost")) return ["lost", T("lost")];
+  return r.aborted ? ["", T("aborted")] : ["", T("finished")];
+};
+const trackId = r => ((r.context || {}).trackName || {}).trackId || null;
+const trackName = r => {
+  const tid = trackId(r);
+  if (tid) { const t = trackOf(tid); return t ? locName(t) : pretty(tid.replace(/^track\./, "")); }
+  const tn = (r.context || {}).trackName;
+  return tn && tn.raw ? tn.raw : T("unknownTrack");
+};
+const trackIcon = r => { const t = trackId(r) && trackOf(trackId(r)); return t && t.icon ? A(t.icon) : null; };
+const cupOf = r => { const t = trackId(r) && trackOf(trackId(r)); return t && t.cup ? t.cup : null; };
+const cupImg = (cup, cls) => cup && cup.icon
+  ? `<img class="${cls || "cupic"}" src="${A(cup.icon)}" alt="${esc(locName(cup) || "")}" title="${esc(locName(cup) || "")}" loading="lazy">` : "";
+// the real in-game finish banners (Clean Assets cutouts, localized)
+const BOO = "assets/images/items/icons/028_boo.png";
+const outcomeBanner = (cls, height) => {
+  const file = { won: "070_finish_banner_won", rec: "071_finish_banner_new_record",
+                 lost: "072_finish_banner_lost" }[cls];
+  return file ? `<img class="obanner" style="height:${height}px"
+    src="assets/cutouts/images/${file}_${LANG === "nl" ? "nl" : "en"}.png" alt="${cls}">` : "";
+};
+// "Do we know this run is good?" — a green/amber confidence chip from signals the
+// pipeline already produces. Green = accepted AND the player lap times SUM to the
+// total (and the ghost's too, when present) — the read is internally consistent,
+// so you don't have to guess. Amber = finished but the sum didn't close: worth a
+// glance. Aborted / in-progress runs get no chip (handled elsewhere).
+function trackConfidence(r) {
+  if (!r || r.aborted || !r.finished) return null;
+  const res = r.results || {}, p = res.player || {}, g = res.ghost;
+  const sumOk = p.lapSumOk === true && (!g || g.lapSumOk !== false);
+  return (res.accepted === true && sumOk)
+    ? { cls: "cok", icon: "✓", txt: T("trackVerified"), tip: T("trackVerifiedTip") }
+    : { cls: "cwarn", icon: "!", txt: T("trackCheck"), tip: T("trackCheckTip") };
+}
+const confChip = r => {
+  const c = trackConfidence(r);
+  return c ? `<span class="conf ${c.cls}" title="${esc(c.tip)}">${c.icon} ${esc(c.txt)}</span>` : "";
+};
+const visibleRuns = () => DATA.runs.filter(r =>
+  (FILT.showArchived || !r.archived) && (!FILT.finishedOnly || !r.aborted));
+const selectedRun = () => visibleRuns().find(r => runKey(r) === SELKEY) || visibleRuns()[0] || null;
+
+function coinsPerLap(r) {
+  const n = r.lapCount;
+  const evs = (r.events || []).slice().sort((a, b) => a.t - b.t);
+  const lapT = lapBoundaries(r).map(l => l.t);  // result-splits first, lap events fallback
+  const laps = [0].concat(lapT);
+  const gained = Array(n).fill(0), lost = Array(n).fill(0), shrooms = Array(n).fill(0);
+  const endCnt = Array(n).fill(null);
+  const lapAt = t => { let li = 0; for (let i = 0; i < laps.length; i++) if (laps[i] <= t) li = i; return Math.min(li, n - 1); };
+  let cur = 0, bi = 0;
+  for (const e of evs) {
+    // passing a lap boundary: the running count is that lap's end count
+    while (bi < lapT.length && e.t >= lapT[bi]) { endCnt[Math.min(bi, n - 1)] = cur; bi++; }
+    if (e.type === "coin") {
+      const d = e.to - e.from;
+      if (d > 0) gained[lapAt(e.t)] += d; else if (d < 0) lost[lapAt(e.t)] += -d;
+      cur = e.to;
+    }
+    // mushrooms used per lap = the count DECREASE, not the use-trigger
+    // ANIMATION. A rapid triple-fire flashes the "using" animation by too fast
+    // to match (so mushroom_use_3to2/2to1 are missed), but the mushroom COUNTER
+    // still steps down — which is why the graph shows the drop while the table
+    // used to undercount. The count-state events carry the drop (from-to); the
+    // final 1->0 arrives as the ring-exit. Same source as the graph, so they agree.
+    if (e.type === "mushrooms") shrooms[lapAt(e.t)] += Math.max(0, e.from - e.to);
+    else if (e.type === "mushroom_use_1to0_ring_exit") shrooms[lapAt(e.t)] += 1;
+  }
+  while (bi < lapT.length) { endCnt[Math.min(bi, n - 1)] = cur; bi++; }
+  endCnt[n - 1] = cur;
+  return { gained, lost, endCnt, shrooms, coins: gained };
+}
+
+/* =============== header/UI chrome =============== */
+const isDark = () => getComputedStyle(document.documentElement).colorScheme.includes("dark");
+function chrome() {
+  document.getElementById("lang-nl").className = LANG === "nl" ? "on" : "";
+  document.getElementById("lang-en").className = LANG === "en" ? "on" : "";
+  const eb = document.getElementById("expertbtn");
+  eb.textContent = "⚙ " + T("expert");
+  eb.className = "hbtn" + (EXPERT ? " on" : "");
+  document.getElementById("themebtn").textContent = isDark() ? "☀️" : "🌙";
+  document.getElementById("tab-runs").textContent = T("runs");
+  document.getElementById("tab-runs").className = VIEW === "runs" ? "on" : "";
+  document.getElementById("tab-tracks").textContent = T("tracks");
+  document.getElementById("tab-tracks").className = VIEW === "tracks" ? "on" : "";
+  document.getElementById("filters").innerHTML = VIEW !== "runs" ? "" : `
+    <label><input type="checkbox" ${FILT.finishedOnly ? "checked" : ""}
+      onchange="FILT.finishedOnly=this.checked;render()">${T("onlyFinished")}</label>
+    <label><input type="checkbox" ${FILT.showArchived ? "checked" : ""}
+      onchange="FILT.showArchived=this.checked;render()">${T("showArchived")}</label>`;
+  const lan = document.getElementById("lanchip");
+  if (DATA.lanUrl) { lan.style.display = ""; lan.textContent = "📱 " + DATA.lanUrl; }
+  const n = visibleRuns().length;
+  document.getElementById("srcinfo").innerHTML =
+    (DATA.live ? `<span class="livemark">LIVE</span> · ` : "") + n + " " + T("runs").toLowerCase();
+}
+document.getElementById("themebtn").onclick = () => {
+  const r = document.documentElement;
+  r.classList.add("notrans");              // no half-painted mixed-theme frames
+  r.dataset.theme = isDark() ? "light" : "dark";
+  localStorage.setItem("lt-theme", r.dataset.theme);
+  setTimeout(() => r.classList.remove("notrans"), 120);
+  render();
+};
+const setLang = l => { LANG = l; localStorage.setItem("lt-lang", LANG); render(); updateLive(); };
+document.getElementById("lang-nl").onclick = () => setLang("nl");
+document.getElementById("lang-en").onclick = () => setLang("en");
+document.getElementById("expertbtn").onclick = () => {
+  EXPERT = !EXPERT; localStorage.setItem("lt-expert", EXPERT ? "1" : "0"); render();
+};
+async function toggleArchive(key) {
+  try { await fetch("api/archive?key=" + encodeURIComponent(key)); } catch (e) {}
+  FORCE_RENDER = true;
+  load();
+}
+// one delegated listener: no JSON inside HTML attributes (quote-safe)
+document.getElementById("runlist").addEventListener("click", ev => {
+  const ab = ev.target.closest("[data-arch]");
+  if (ab) { ev.stopPropagation(); toggleArchive(ab.dataset.arch); return; }
+  const rc = ev.target.closest("[data-key]");
+  if (rc) {
+    if (rc.dataset.goruns) VIEW = "runs";
+    SELKEY = rc.dataset.key;
+    FORCE_RENDER = true;
+    render();
+  }
+});
+
+/* =============== render =============== */
+function render() {
+  chrome();
+  const list = document.getElementById("runlist");
+  if (VIEW === "tracks") { list.innerHTML = tracksListHtml(); }
+  else { list.innerHTML = runsListHtml(); }
+  const r = selectedRun();
+  if (r) SELKEY = runKey(r);
+  // Rebuild the detail panel only when the SELECTED run's data (or selection/
+  // view/lang/expert) changed. Without this, any OTHER run finishing during a
+  // live session re-rendered the whole panel — recreating the clip <video>
+  // (playback jumps to 0), collapsing the event-log <details>, and clearing
+  // text selection. The left list still rebuilds every render (it's cheap).
+  const detailKey = r
+    ? [runKey(r), VIEW, LANG, EXPERT ? 1 : 0, (r.events || []).length, r.clipFile || "",
+       JSON.stringify(r.results || {}), JSON.stringify(r.identity || {})].join("|")
+    : "empty|" + LANG;
+  if (detailKey !== LAST_DETAIL_KEY || FORCE_RENDER) {
+    LAST_DETAIL_KEY = detailKey;
+    document.getElementById("detail").innerHTML = r ? detailHtml(r) : `<div class="empty">${T("noRuns")}</div>`;
+    if (r) wireTimeline(r);
+  }
+}
+
+function runsListHtml() {
+  const runs = visibleRuns();
+  if (!runs.length) return `<div class="empty">${T("noRuns")}</div>`;
+  let html = "", lastDay = null;
+  for (const r of runs) {
+    const day = dayLabel(r.capturedAt);
+    if (day !== lastDay) { html += `<div class="sesshead">${esc(day)}</div>`; lastDay = day; }
+    const [cls, txt] = outcome(r);
+    const total = ((r.results || {}).player || {}).totalMs;
+    const th = trackIcon(r);
+    const cup = cupOf(r);
+    const cc = (r.context || {}).cc;
+    const key = runKey(r);
+    html += `<div class="runcard ${key === SELKEY ? "sel" : ""} ${r.archived ? "arch" : ""}" data-key="${esc(key)}">
+      ${th ? `<img class="thumb" src="${th}" alt="" loading="lazy">` : `<div class="thumb ph">?</div>`}
+      <div style="min-width:0;flex:1">
+        <div class="track">${cupImg(cup)}<span class="nm">${esc(trackName(r))}</span></div>
+        <div class="meta">
+          <span>${timeLabel(r.capturedAt)}</span>
+          ${total != null ? `<span class="t">${fmtT(total)}</span>` : ""}
+          ${ccChip(cc)}
+          ${outcomeBanner(cls, 13) || `<span class="badge ${cls}">${txt}</span>`}
+          ${confChip(r)}
+        </div>
+      </div>
+      <button class="archbtn" title="${r.archived ? T("unarchive") : T("archive")}"
+        data-arch="${esc(key)}">${r.archived ? "↩" : "🗑"}</button>
+    </div>`;
+  }
+  return html;
+}
+
+/* =============== tracks view =============== */
+function trackAgg() {
+  const by = {};
+  for (const r of DATA.runs) {
+    if (r.aborted || r.archived) continue;
+    const tid = trackId(r), p = ((r.results || {}).player || {});
+    if (!tid || p.totalMs == null) continue;
+    const cc = (r.context || {}).cc || "150";
+    const k = tid + "|" + cc;
+    const e = by[k] = by[k] || { tid, cc, runs: [] };
+    e.runs.push(r);
+  }
+  return Object.values(by).map(e => {
+    e.runs.sort((a, b) => (a.capturedAt || 0) - (b.capturedAt || 0));
+    const totals = e.runs.map(r => r.results.player.totalMs);
+    e.best = Math.min(...totals);
+    e.bestRun = e.runs.find(r => r.results.player.totalMs === e.best);
+    e.totals = totals;
+    const n = e.bestRun.lapCount;
+    const allLaps = e.runs.map(r => r.results.player.lapTimesMs).filter(l => l && l.length === n && l.every(v => v != null));
+    e.theo = allLaps.length ? Array.from({ length: n }, (_, i) => Math.min(...allLaps.map(l => l[i]))).reduce((a, b) => a + b, 0) : null;
+    const rec = ((META.records || {})[e.tid] || {})[e.cc];
+    e.wr = rec && rec.wr ? rec.wr.timeMs : null;
+    return e;
+  }).sort((a, b) => b.runs[b.runs.length - 1].capturedAt - a.runs[a.runs.length - 1].capturedAt);
+}
+
+function sparkline(vals, w = 78, h = 30) {
+  if (vals.length < 2) return "";
+  const mn = Math.min(...vals), mx = Math.max(...vals), rng = Math.max(1, mx - mn);
+  const pt = (v, i) => [i / (vals.length - 1) * (w - 8) + 4, (1 - (mx - v) / rng) * (h - 10) + 5];
+  const pts = vals.map((v, i) => pt(v, i).map(n => n.toFixed(1)).join(","));
+  const [lx, ly] = pt(vals[vals.length - 1], vals.length - 1);
+  // down = faster (lower total time)
+  return `<svg width="${w}" height="${h}" aria-hidden="true"><polyline points="${pts.join(" ")}"
+    fill="none" stroke="var(--player)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3" fill="var(--player)"/></svg>`;
+}
+
+function tracksListHtml() {
+  const agg = trackAgg();
+  if (!agg.length) return `<div class="empty">${T("noRuns")}</div>`;
+  return agg.map(e => {
+    const t = trackOf(e.tid);
+    const bkey = runKey(e.bestRun);
+    const wrGap = e.wr != null ? e.best - e.wr : null;
+    return `<div class="trackrow" data-key="${esc(bkey)}" data-goruns="1">
+      <div class="toprow">
+        ${t && t.icon ? `<img class="thumb" style="width:56px;height:32px;border-radius:6px" src="${A(t.icon)}" alt="" loading="lazy">` : ""}
+        <span class="nm">${cupImg(t && t.cup)} ${esc(t ? locName(t) : pretty(e.tid))}</span>
+        ${ccChip(e.cc)}
+      </div>
+      <div class="pbrow"><span class="pb">${fmtT(e.best)}</span>
+        <span class="att">${e.runs.length}× </span>${sparkline(e.totals)}</div>
+      <div class="subrow">
+        ${wrGap != null ? `<span class="wrchip ${wrGap < 3000 ? "close" : ""}">${T("vsWr")} ${fmtD(wrGap)}</span>` : ""}
+      </div></div>`;
+  }).join("");
+}
+
+/* =============== detail =============== */
+function detailHtml(r) {
+  const [cls, txt] = outcome(r);
+  const res = r.results || {};
+  const p = res.player, g = res.ghost;
+  const delta = p && g && p.totalMs != null && g.totalMs != null ? p.totalMs - g.totalMs : null;
+  const coins = r.coins != null ? r.coins : 0;
+  const shroomsUsed = 3 - (r.mushrooms != null ? r.mushrooms : 3);
+  const tIcon = trackIcon(r);
+  const cup = cupOf(r);
+  const it = (META && META.items) || {};
+  const coinIcon = A((it.coinByTrack || {})[trackId(r)] || it.coin);
+  const mushIcon = A(it.tripleMushrooms || it.mushroom);
+  const cc = (r.context || {}).cc;
+  const badges = `
+      ${ccChip(cc)}
+      <span class="badge">${(r.context || {}).mode === "ghost" ? `<img class="bic" src="${BOO}" alt=""> ` + T("ghost").toLowerCase() : (r.context || {}).mode || ""}</span>
+      <span class="badge">${r.lapCount} ${T("laps")}</span>
+      ${outcomeBanner(cls, 20) || `<span class="badge ${cls}">${txt}</span>`}
+      ${confChip(r)}`;
+  const when = `${dayLabel(r.capturedAt)} ${timeLabel(r.capturedAt)}`;
+  const head = tIcon
+    ? `<div class="trackbanner" style="background-image:url('${tIcon}')"><div class="shade"></div>
+         <div class="tb"><span class="track">${cupImg(cup)}${esc(trackName(r))}</span>${badges}
+         <span class="when">${esc(when)}</span></div></div>`
+    : `<div class="titlebar-plain"><span class="track">${cupImg(cup)}${esc(trackName(r))}</span>${badges}
+       <span class="when" style="margin-left:auto;color:var(--ink-muted);font-size:12px">${esc(when)}</span></div>`;
+
+  if (r.aborted && (!p || p.totalMs == null)) {
+    const skipped = r.abortReason === "result_skipped";
+    const reason = (STR[LANG].abortedReason || {})[r.abortReason] ?? r.abortReason ?? "";
+    return `<div class="panel">${head}
+      <div class="aborted-note">${skipped ? "🏁" : "⚠"} ${T(skipped ? "resultSkippedNote" : "abortedNote")}${reason ? `<br><span style="color:var(--ink-muted)">${esc(reason)}</span>` : ""}</div>
+      ${eventsPanel(r)}</div>`;
+  }
+
+  const charId = (((r.identity || {}).player || {}).character || {}).id;
+  const charIcon = charId && part(charId) && part(charId).icon;
+
+  return `
+  <div class="panel">${head}
+    <div class="hero">
+      ${charIcon ? `<img class="portrait" src="${A(charIcon)}" alt="${esc(partName(charId))}">` : ""}
+      <div>
+        <div class="big ${cls === "won" ? "wonc" : cls === "rec" ? "recc" : ""}">${fmtT(p && p.totalMs)}</div>
+        ${delta != null ? `<div class="sub3 d ${delta <= 0 ? "good" : "bad"}">${delta <= 0 ? "▲" : "▼"} ${fmtD(delta)} ${T("vsGhost")}</div>` : ""}
+      </div>
+      ${outcomeBanner(cls, 42) ? `<div class="medal">${outcomeBanner(cls, 42)}</div>` : ""}
+    </div>
+    <div class="tiles">
+      <div class="tile"><div class="k">${T("ghostTotal")}</div><div class="v">${fmtT(g && g.totalMs)}</div></div>
+      <div class="tile"><div class="k">${coinIcon ? `<img class="itemic" src="${coinIcon}" alt="">` : ""}${T("coins")}</div>
+        <div class="v">${coins}<span class="of"> / 10</span></div></div>
+      <div class="tile"><div class="k">${mushIcon ? `<img class="itemic" src="${mushIcon}" alt="">` : ""}${T("mushrooms")}</div>
+        <div class="v">${shroomsUsed}<span class="of"> / 3</span></div></div>
+    </div>
+    <div class="actions">
+      ${r.submission ? `<button onclick="copyJson(this)">${T("copyJson")}</button>` : ""}
+      <button onclick="downloadCard()">${T("downloadCard")}</button>
+      <button onclick="window.print()">${T("printBtn")}</button>
+    </div>
+  </div>
+  ${r.clipFile ? `<div class="panel"><h2>🎞️ ${T("clip")}</h2>
+    <video controls preload="metadata" src="runs/${esc(r.clipFile)}"
+      style="width:100%;max-height:430px;border-radius:10px;background:#000"></video>
+    <div class="actions"><a class="cliplink" href="runs/${esc(r.clipFile)}" download>⬇ ${T("downloadClip")}</a></div>
+  </div>` : ""}
+  ${lapTablePanel(r, coinIcon, mushIcon)}
+  ${recordsPanel(r)}
+  ${identityPanel(r)}
+  <div class="panel">
+    <h2>${T("timeline")}</h2>
+    <div class="legend">
+      <span><span class="swatch" style="background:var(--player)"></span>${coinIcon ? `<img class="itemic" src="${coinIcon}" alt="">` : ""}${T("coins").toLowerCase()} (0–10)</span>
+      <span><span class="swatch" style="background:var(--ghost)"></span>${mushIcon ? `<img class="itemic" src="${mushIcon}" alt="">` : ""}${T("mushrooms").toLowerCase()} (0–3)</span>
+    </div>
+    <div class="chartwrap" id="tlwrap">
+      <svg id="timeline" width="100%" height="220" role="img" aria-label="${T("timeline")}"></svg>
+      <div class="tooltip" id="tltip"></div>
+    </div>
+  </div>
+  ${eventsPanel(r)}`;
+}
+
+function lapTablePanel(r, coinIcon, mushIcon) {
+  const p = (r.results || {}).player, g = (r.results || {}).ghost;
+  if (!p || !p.lapTimesMs || !p.lapTimesMs.some(v => v != null)) return "";
+  const n = p.lapTimesMs.length;
+  const { gained, lost, endCnt, shrooms } = coinsPerLap(r);
+  const bestP = Math.min(...p.lapTimesMs.filter(v => v != null));
+  const bestG = g && g.lapTimesMs ? Math.min(...g.lapTimesMs.filter(v => v != null)) : null;
+  const mushUrl = A((META.items || {}).mushroom);
+  // three fixed mushroom slots per lap: column spacing never shifts,
+  // whichever lap the mushrooms were used in
+  const shroomCells = k => [0, 1, 2].map(s =>
+    `<td class="mslot">${s < k && mushUrl ? `<img class="shroomdot" src="${mushUrl}" alt="mushroom">` : ""}</td>`).join("");
+  // best time: star BEFORE the time so the digits stay aligned
+  const timeCell = (v, best) =>
+    `<td class="${v === best ? "best" : ""}">${v === best ? "★ " : ""}${fmtT(v)}</td>`;
+  let cum = 0, rows = "";
+  for (let i = 0; i < n; i++) {
+    const pv = p.lapTimesMs[i], gv = g && g.lapTimesMs ? g.lapTimesMs[i] : null;
+    const d = pv != null && gv != null ? pv - gv : null;
+    if (d != null) cum += d;
+    rows += `<tr>
+      <td>${T("lap")} ${i + 1}</td>${shroomCells(shrooms[i])}
+      ${timeCell(pv, bestP)}
+      ${g ? `${timeCell(gv, bestG)}
+      <td style="color:${d == null ? "inherit" : d <= 0 ? "var(--good-text)" : "var(--bad-text)"}">${d != null ? fmtD(d) : "—"}</td>
+      <td style="color:${cum <= 0 ? "var(--good-text)" : "var(--bad-text)"}">${d != null ? fmtD(cum) : "—"}</td>` : ""}
+      <td class="cplus">${gained[i] ? "+" + gained[i] : ""}</td>
+      <td class="cmin">${lost[i] ? "−" + lost[i] : ""}</td>
+      <td class="cend">${endCnt[i] != null ? endCnt[i] : ""}</td>
+    </tr>`;
+  }
+  const dTot = p.totalMs != null && g && g.totalMs != null ? p.totalMs - g.totalMs : null;
+  const totGain = gained.reduce((a, b) => a + b, 0), totLost = lost.reduce((a, b) => a + b, 0);
+  rows += `<tr class="total"><td></td><td colspan="3"></td><td>${fmtT(p.totalMs)}</td>
+    ${g ? `<td>${fmtT(g.totalMs)}</td>
+    <td style="color:${dTot <= 0 ? "var(--good-text)" : "var(--bad-text)"}">${dTot != null ? fmtD(dTot) : ""}</td><td></td>` : ""}
+    <td class="cplus">${totGain ? "+" + totGain : ""}</td>
+    <td class="cmin">${totLost ? "−" + totLost : ""}</td>
+    <td class="cend">${endCnt[n - 1] != null ? endCnt[n - 1] : ""}</td></tr>`;
+  return `<div class="panel"><h2>${T("lapTimes")}</h2><div class="lapswrap">
+    <table class="laps"><thead><tr><th></th>
+      <th colspan="3" class="mhead">${mushIcon ? `<img class="itemic" src="${mushIcon}" alt="${T("mushrooms")}">` : ""}</th>
+      <th>${T("player")}</th>
+      ${g ? `<th>${T("ghost")}</th><th>${T("delta")}</th><th>${T("cum")}</th>` : ""}
+      <th class="cplus">+</th><th class="cmin">−</th>
+      <th class="cend">${coinIcon ? `<img class="itemic" src="${coinIcon}" alt="${T("coins")}">` : T("coinsShort")}</th>
+    </tr></thead><tbody>${rows}</tbody></table></div></div>`;
+}
+
+function recordsPanel(r) {
+  const tid = trackId(r), cc = (r.context || {}).cc;
+  const p = (r.results || {}).player;
+  if (!tid || !cc || !p || p.totalMs == null) return "";
+  const rec = ((META.records || {})[tid] || {})[cc];
+  if (!rec) return "";
+  const agg = trackAgg().find(e => e.tid === tid && e.cc === cc);
+  const row = (icon, label, t, who) => t == null ? "" :
+    `<div class="recrow"><span class="ric">${icon}</span><span class="lbl">${label}</span><span class="t">${fmtT(t)}</span>
+     <span class="gap ${p.totalMs - t <= 0 ? "ahead" : ""}">${fmtDs(p.totalMs - t)}</span>
+     <span class="who2">${esc(who || "")}</span></div>`;
+  let wrLaps = "";
+  if (rec.wr && rec.wr.lapTimesMs && p.lapTimesMs && rec.wr.lapTimesMs.length === p.lapTimesMs.length && EXPERT) {
+    wrLaps = `<div style="font-size:12px;color:var(--ink-muted);margin-top:8px">WR splits: ` +
+      rec.wr.lapTimesMs.map((v, i) => `L${i + 1} ${fmtT(v)} (${p.lapTimesMs[i] != null ? fmtDs(p.lapTimesMs[i] - v) : "—"})`).join(" · ") + `</div>`;
+  }
+  return `<div class="panel"><h2>${T("records")}</h2>
+    ${row("🌍", T("worldRecord"), rec.wr && rec.wr.timeMs, rec.wr && rec.wr.player)}
+    ${row(`<img src="static/nintendo.png" alt="Nintendo" style="height:16px;border-radius:3px;vertical-align:-3px">`,
+          T("staffGhost"), rec.staff && rec.staff.timeMs, rec.staff && rec.staff.player)}
+    ${agg && agg.best !== p.totalMs ? row("⭐", T("personalBest"), agg.best, "") : ""}
+    ${wrLaps}</div>`;
+}
+
+function loadoutStats(o) {
+  const stats = ["character", "kart", "wheel", "glider"]
+    .map(k => { const p = part(o[k] && o[k].id); return p && p.stats; });
+  if (stats.some(s => !s)) return null;
+  return [[T("speed"), "speedLand"], [T("accel"), "acceleration"], [T("weight"), "weight"],
+          [T("handling"), "handlingLand"], [T("grip"), "traction"], [T("miniturbo"), "miniTurbo"]]
+    .map(([lbl, key]) => {
+      // per-part contributions (character/body/tire/glider) for stacked bars
+      const segs = stats.map(s => s[key] || 0);
+      let v = segs.reduce((a, b) => a + b, 0);
+      if (v > 5.75) { const f = 5.75 / v; for (let i = 0; i < segs.length; i++) segs[i] *= f; v = 5.75; }
+      return { lbl, v, segs };
+    });
+}
+
+function identityPanel(r) {
+  const ids = r.identity || {};
+  if (!ids.player && !ids.ghost) return "";
+  // APK setup tiles: kind label above, icon in an accent-bordered box,
+  // name below (amber + " ?" when unsure — same marker as the app)
+  const KIND_LBL = { character: "Character", kart: "Body", wheel: "Tire", glider: "Glider" };
+  const tiles = o => `<div class="parttiles">` + ["character", "kart", "wheel", "glider"].map(k => {
+    const v = o[k];
+    if (!v) return `<div class="ptile ${k}"></div>`;
+    const pp = part(v.id);
+    // a name-strip override is authoritative — never mark it unsure
+    const unsure = !v.name_strip_override && (v.score < 0.75 || v.margin < 0.02);
+    const ic = pp && pp.icon ? `<img src="${A(pp.icon)}" alt="" loading="lazy">` : "";
+    const nm = partName(v.id);
+    return `<div class="ptile ${k}"><span class="pk">${KIND_LBL[k]}</span>
+      <span class="pbox">${ic}</span>
+      <span class="pn ${unsure ? "unsure2" : ""}" title="${esc(nm)}${unsure ? " — " + T("unsure") : ""}">${esc(nm)}${unsure ? " ?" : ""}</span>
+      ${EXPERT ? `<span class="ps">${v.score.toFixed(2)}</span>` : ""}</div>`;
+  }).join("") + `</div>`;
+  const card = (who, o, color) => {
+    if (!o) return "";
+    const fl = o.flag && flagOf(o.flag.id);
+    const ev = o.evidenceFile ? `runs/${o.evidenceFile}` : null;
+    const evid = "ev_" + color;
+    // player: the name strip IS the character name — show the resolved, clean
+    // name; the raw OCR read only matters to experts. Ghost: the strip is the
+    // ghost owner's username, that IS the interesting name.
+    const charName = o.character && partName(o.character.id);
+    const shownName = color === "player" ? null : o.name;
+    const rawRead = EXPERT && o.name && o.name !== shownName
+      ? ` <span style="color:var(--ink-muted);font-weight:500;font-size:12px" title="${T("nameRead")}">“${esc(o.name)}”</span>` : "";
+    return `<div class="loadout ${color === "player" ? "p" : "g"}">
+      <div class="who">${color === "ghost"
+        ? `<span class="badge"><img class="bic" src="${BOO}" alt=""> ${T("ghost").toLowerCase()}</span>`
+        : `<span class="tag">${who}</span>`}${shownName ? ` <span style="font-weight:650">${esc(shownName)}</span>` : ""}${rawRead}
+        ${fl ? `<img class="flagic" src="${A(fl.icon)}" title="${esc(fl.name)}" alt="${esc(fl.name)}">` : ""}</div>
+      ${tiles(o)}
+      ${ev ? `<div><span class="evlink" onclick="const i=document.getElementById('${evid}');if(!i.src)i.src=i.dataset.src;i.style.display=i.style.display==='none'?'':'none'">${T("evidence")}</span>
+        <img id="${evid}" class="evimg" data-src="${ev}" style="display:none" alt="card evidence"></div>` : ""}
+    </div>`;
+  };
+  const sp = loadoutStats(ids.player || {}), sg = ids.ghost ? loadoutStats(ids.ghost) : null;
+  const partsOf = o => ["character", "kart", "wheel", "glider"].map(k => (o[k] || {}).id).join("|");
+  const identical = ids.player && ids.ghost && partsOf(ids.player) === partsOf(ids.ghost);
+  let cmp = "";
+  if (sp) {
+    const legend = `<div class="legend2">
+      <span><span class="swatch" style="background:var(--acc-character)"></span> Character</span>
+      <span><span class="swatch" style="background:var(--acc-kart)"></span> Body</span>
+      <span><span class="swatch" style="background:var(--acc-wheel)"></span> Tire</span>
+      <span><span class="swatch" style="background:var(--acc-glider)"></span> Glider</span>
+      <span style="margin-left:auto;color:var(--ink-muted)">${sg ? `${T("player")} ↑ · ${T("ghost")} ↓ · ` : ""}| ${T("statsLegendCap")}</span></div>`;
+    const segRow = (segs, cls) => {
+      let acc = 0;
+      return `<span class="brow ${cls}">` + segs.map((w, k) => {
+        const left = acc / 6 * 100; acc += w;
+        return `<span class="seg k${k}" style="left:${left.toFixed(2)}%;width:${(w / 6 * 100).toFixed(2)}%"></span>`;
+      }).join("") + `</span>`;
+    };
+    const ticks = [1, 2, 3, 4, 5].map(v =>
+      `<span class="tick2" style="left:${(v / 6 * 100).toFixed(2)}%"></span>`).join("");
+    cmp = `<div class="cmpstats">` + legend + sp.map((s, i) => {
+      const g = sg ? sg[i] : null;
+      const vTxt = g != null && g.v !== s.v ? `${s.v.toFixed(2)} · ${g.v.toFixed(2)}` : s.v.toFixed(2);
+      return `<div class="sb"><span>${s.lbl}</span>
+        <span class="bars ${g == null ? "solo" : ""}">
+          ${ticks}
+          ${segRow(s.segs, "p")}
+          ${g != null ? segRow(g.segs, "g") : ""}
+          <span class="cap" style="left:${(5.75 / 6 * 100).toFixed(1)}%"></span>
+        </span><span class="v">${vTxt}</span></div>`;
+    }).join("") + (identical ? `<div class="samenote">⇄ ${T("identical")}</div>` : "") + `</div>`;
+  }
+  return `<div class="panel"><h2>${T("loadouts")}</h2><div class="loadouts">
+    ${card(T("player"), ids.player, "player")}${card(T("ghost"), ids.ghost, "ghost")}
+  </div>${cmp}</div>`;
+}
+
+function eventsPanel(r) {
+  const evd = STR[LANG].ev;
+  const label = e => {
+    if (e.type === "coin") return `${evd.coin} ${e.from} → ${e.to}`;
+    if (e.type === "lap") return `${evd.lap} ${e.lap}`;
+    if (e.type === "mushrooms") return `${evd.mushrooms} (${e.to} over)`;
+    return evd[e.type] || e.type;
+  };
+  return `<div class="panel"><details class="evd"><summary>${T("eventLog")}</summary>
+    <table class="events"><thead><tr><th>${T("time")}</th><th>${T("event")}</th></tr></thead><tbody>
+    ${(r.events || []).map(e => `<tr><td>+${fmtT(e.t)}</td><td>${esc(label(e))}</td></tr>`).join("")}
+    </tbody></table></details></div>`;
+}
+
+/* =============== timeline chart =============== */
+// Lap boundaries (the moment each new lap STARTS), preferring the authoritative
+// result-screen splits over live lap events. Live lap-event detection reads the
+// small "x/3" HUD counter, which scores low on some captures and can be missed
+// entirely — then every coin/mushroom falls into lap 1 and the chart shows no
+// laps. The result-screen lap times never lie, so build boundaries from their
+// cumulative sum; fall back to detected lap events only when splits are absent.
+function lapBoundaries(r) {
+  const lt = ((r.results || {}).player || {}).lapTimesMs;
+  if (lt && lt.length > 1 && lt.every(v => v != null)) {
+    const out = []; let cum = 0;
+    for (let i = 0; i < lt.length - 1; i++) { cum += lt[i]; out.push({ t: cum, lap: i + 2 }); }
+    return out;
+  }
+  return (r.events || []).filter(e => e.type === "lap").map(e => ({ t: e.t, lap: e.lap }));
+}
+
+function seriesFrom(r) {
+  const end = ((r.results || {}).player || {}).totalMs ||
+              Math.max(1, ...(r.events || []).map(e => e.t));
+  const coins = [{ t: 0, v: 0 }], mush = [{ t: 0, v: 3 }];
+  for (const e of r.events || []) {
+    if (e.type === "coin") coins.push({ t: e.t, v: e.to });
+    if (e.type === "mushrooms") mush.push({ t: e.t, v: e.to });
+    if (e.type === "mushroom_use_1to0_ring_exit") mush.push({ t: e.t, v: 0 });
+  }
+  return { end, coins, mush, lapsAt: lapBoundaries(r) };
+}
+
+function wireTimeline(r) {
+  const svg = document.getElementById("timeline");
+  if (!svg) return;
+  const { end, coins, mush, lapsAt } = seriesFrom(r);
+  const W = svg.clientWidth || 800, H = 220, L = 34, R = 14, Tm = 16, B = 26;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const x = t => L + (t / end) * (W - L - R);
+  const y = v => Tm + (1 - v / 10) * (H - Tm - B);
+  const step = pts => {
+    let d = `M${x(pts[0].t)},${y(pts[0].v)}`;
+    for (let i = 1; i < pts.length; i++) d += `H${x(pts[i].t)}V${y(pts[i].v)}`;
+    return d + `H${x(end)}`;
+  };
+  let s = "";
+  // alternating lap bands instead of dashed cut lines: calmer, more readable
+  const bounds = [0, ...lapsAt.map(l => l.t), end];
+  for (let i = 0; i + 1 < bounds.length; i++) {
+    if (i % 2 === 1)
+      s += `<rect x="${x(bounds[i])}" y="${Tm}" width="${x(bounds[i + 1]) - x(bounds[i])}" height="${H - Tm - B}"
+             fill="var(--ink-1)" opacity="0.05"/>`;
+    const mid = (x(bounds[i]) + x(bounds[i + 1])) / 2;
+    if (x(bounds[i + 1]) - x(bounds[i]) > 26)
+      s += `<text x="${mid}" y="${Tm - 4}" text-anchor="middle" font-weight="600">L${i + 1}</text>`;
+  }
+  for (let v = 0; v <= 10; v += 2)
+    s += `<line x1="${L}" y1="${y(v)}" x2="${W - R}" y2="${y(v)}" stroke="var(--grid)" stroke-width="1"/>
+          <text class="tick" x="${L - 6}" y="${y(v) + 3.5}" text-anchor="end">${v}</text>`;
+  s += `<line x1="${L}" y1="${y(0)}" x2="${W - R}" y2="${y(0)}" stroke="var(--baseline)" stroke-width="1"/>`;
+  const nt = Math.max(1, Math.min(6, Math.ceil(end / 15000)));
+  for (let i = 0; i <= nt; i++) {
+    const t = (end / nt) * i;
+    const anchor = i === 0 ? "start" : i === nt ? "end" : "middle";
+    s += `<text class="tick" x="${x(t)}" y="${H - 8}" text-anchor="${anchor}">${fmtT(Math.round(t))}</text>`;
+  }
+  s += `<path d="${step(mush)}" fill="none" stroke="var(--ghost)" stroke-width="2.5" stroke-linejoin="round"/>`;
+  s += `<path d="${step(coins)}" fill="none" stroke="var(--player)" stroke-width="2.5" stroke-linejoin="round"/>`;
+  for (const c of coins.slice(1))
+    s += `<circle cx="${x(c.t)}" cy="${y(c.v)}" r="3.5" fill="var(--player)" stroke="var(--surface-1)" stroke-width="1.5"/>`;
+  for (const e of (r.events || []).filter(e => e.type.startsWith("mushroom_use")))
+    s += `<circle cx="${x(e.t)}" cy="${y(at(mush, e.t))}" r="4.5" fill="var(--ghost)" stroke="var(--surface-1)" stroke-width="2"/>`;
+  s += `<line id="cross" x1="0" y1="${Tm}" x2="0" y2="${H - B}" stroke="var(--ink-muted)" stroke-width="1" style="display:none"/>`;
+  svg.innerHTML = s;
+
+  const tip = document.getElementById("tltip");
+  const cross = svg.querySelector("#cross");
+  svg.onmousemove = ev => {
+    const rect = svg.getBoundingClientRect();
+    const px = (ev.clientX - rect.left) * (W / rect.width);
+    if (px < L || px > W - R) { tip.style.display = "none"; cross.style.display = "none"; return; }
+    const t = (px - L) / (W - L - R) * end;
+    let lap = 1; for (const lb of lapsAt) if (lb.t <= t) lap = lb.lap;
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.style.display = "";
+    tip.style.display = "block";
+    tip.innerHTML = `<b>+${fmtT(Math.round(t))}</b> · ${T("lap").toLowerCase()} ${lap}<br>` +
+      `<span class="swatch" style="background:var(--player)"></span> ${T("coins").toLowerCase()} <b>${at(coins, t)}</b> &nbsp;` +
+      `<span class="swatch" style="background:var(--ghost)"></span> ${T("mushrooms").toLowerCase()} <b>${at(mush, t)}</b>`;
+    const wrap = document.getElementById("tlwrap").getBoundingClientRect();
+    const tx = ev.clientX - wrap.left + 14, ty = ev.clientY - wrap.top - 12;
+    tip.style.left = Math.min(tx, wrap.width - tip.offsetWidth - 6) + "px";
+    tip.style.top = ty + "px";
+  };
+  svg.onmouseleave = () => { tip.style.display = "none"; cross.style.display = "none"; };
+}
+const at = (pts, t) => { let v = pts[0].v; for (const p of pts) { if (p.t <= t) v = p.v; else break; } return v; };
+
+/* =============== share =============== */
+function copyJson(btn) {
+  const r = selectedRun();
+  if (!r || !r.submission) return;
+  navigator.clipboard.writeText(JSON.stringify(r.submission, null, 1)).then(() => {
+    const t = btn.textContent; btn.textContent = T("copied");
+    setTimeout(() => { btn.textContent = t; }, 1500);
+  });
+}
+
+async function downloadCard() {
+  const r = selectedRun();
+  if (!r) return;
+  const p = (r.results || {}).player || {}, g = (r.results || {}).ghost;
+  const cv = document.createElement("canvas");
+  cv.width = 840; cv.height = 440;
+  const c = cv.getContext("2d");
+  const loadImg = src => new Promise(res => {
+    if (!src) return res(null);
+    const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src;
+  });
+  const [bg, ch] = await Promise.all([
+    loadImg(trackIcon(r)),
+    loadImg((() => { const cid = (((r.identity || {}).player || {}).character || {}).id;
+                     const pp = cid && part(cid); return pp && pp.icon ? A(pp.icon) : null; })()),
+  ]);
+  c.fillStyle = "#14140f"; c.fillRect(0, 0, 840, 440);
+  if (bg) { c.globalAlpha = .55; c.drawImage(bg, 0, 0, 840, 473); c.globalAlpha = 1; }
+  const grad = c.createLinearGradient(0, 120, 0, 440);
+  grad.addColorStop(0, "rgba(10,10,8,0)"); grad.addColorStop(1, "rgba(10,10,8,.94)");
+  c.fillStyle = grad; c.fillRect(0, 0, 840, 440);
+  c.fillStyle = "#fff"; c.font = "italic 700 34px 'Segoe UI', system-ui";
+  c.fillText(trackName(r), 34, 250);
+  c.font = "italic 900 64px 'Segoe UI', system-ui";
+  c.fillText(fmtT(p.totalMs), 34, 330);
+  const [cls] = outcome(r);
+  if (g && g.totalMs != null && p.totalMs != null) {
+    const d = p.totalMs - g.totalMs;
+    c.font = "600 24px 'Segoe UI', system-ui"; c.fillStyle = d <= 0 ? "#39d353" : "#ff7b72";
+    c.fillText(`${d <= 0 ? "▲" : "▼"} ${fmtD(d)} ${T("vsGhost")}`, 34, 368);
+  }
+  c.fillStyle = "#c8c8c0"; c.font = "500 20px 'Segoe UI', system-ui";
+  const laps = (p.lapTimesMs || []).map((v, i) => `L${i + 1} ${fmtT(v)}`).join("   ");
+  c.fillText(laps.slice(0, 70), 34, 408);
+  if (ch) c.drawImage(ch, 690, 250, 120, 120);
+  if (cls === "won" || cls === "rec") { c.font = "56px system-ui"; c.fillText(cls === "rec" ? "🏆" : "🏅", 748, 90); }
+  // rainbow footer stripe — same accent as the site header
+  const rg = c.createLinearGradient(0, 0, 840, 0);
+  ["#e6194b", "#f58231", "#ffd028", "#3cb44b", "#4363d8", "#911eb4"].forEach((col, i, arr) =>
+    rg.addColorStop(i / (arr.length - 1), col));
+  c.fillStyle = rg; c.fillRect(0, 434, 840, 6);
+  c.font = "600 16px 'Segoe UI', system-ui"; c.fillStyle = "#8b8b83"; c.fillText("LiveTrial · MK8DX", 34, 46);
+  const a = document.createElement("a");
+  a.download = `livetrial_${(trackName(r) || "run").replace(/\W+/g, "_").toLowerCase()}_${fmtT(p.totalMs).replace(/[:.]/g, "")}.png`;
+  a.href = cv.toDataURL("image/png");
+  a.click();
+}
+
+/* =============== live panel =============== */
+function phaseText(s) {
+  if (!s || !s.state) return T("liveConnect");
+  if (s.reading) return T("liveReading");
+  if (s.state === "RACING" && s.current)
+    return STR[LANG].liveRacing(s.current.lap, s.current.lapCount, s.current.coins, s.current.mushrooms);
+  if (s.state === "ARMED") return T("liveCountdown");
+  const c = s.ctx || {};
+  if (c.track || c.cc) return T("liveConfirmed");
+  return T("liveMenus");
+}
+function phaseClass(s) {
+  if (!s || !s.state) return "";
+  if (s.reading) return "reading";
+  if (s.state === "RACING") return "racing";
+  if (s.state === "ARMED") return "armed";
+  return "";
+}
+const tickerEmoji = msg => {
+  if (/^GO!/.test(msg)) return "🚦";
+  if (/^Lap\b/.test(msg)) return "🏁";
+  if (/^Coins\b/.test(msg)) return "🪙";
+  if (/[Mm]ushroom/.test(msg)) return "🍄";
+  if (/^FINISH|finished/.test(msg)) return "🏁";
+  if (/BEATEN/.test(msg)) return "🏅";
+  if (/RECORD/.test(msg)) return "🏆";
+  if (/ABORTED/.test(msg)) return "⚠️";
+  if (/^Track detected/.test(msg)) return "📍";
+  if (/^CC class/.test(msg)) return "🎚️";
+  if (/^Mode/.test(msg)) return "👻";
+  if (/Countdown/.test(msg)) return "⏱️";
+  if (/Cup screen/.test(msg)) return "🔄";
+  return "·";
+};
+// assign innerHTML only when it actually changed — skips per-poll DOM churn and,
+// crucially for the event ticker, stops the 1.5s scroll-to-top reset when nothing
+// new arrived (the ticker is only rebuilt on a genuinely new event)
+function setHTML(el, html) {
+  if (el && el._html !== html) { el._html = html; el.innerHTML = html; }
+}
+
+function updateLive() {
+  const wrap = document.getElementById("livewrap");
+  if (!DATA.live) { wrap.innerHTML = ""; return; }
+  const s = DATA.liveState || {};
+  if (!wrap.firstChild) {
+    wrap.innerHTML = `<div class="panel live">
+      <div class="livehead"><span class="livedot"></span><span class="livelabel">LIVE</span>
+        <span class="livephase" id="lv-phase"></span>
+        <span class="conf" id="lv-track" style="display:none"></span>
+        <span class="liveclock" id="lv-clock"></span>
+        <span class="spacer" style="margin-left:auto"></span>
+        <button class="recbtn" id="lv-rec" title="handmatige opname — clips per run gaan vanzelf"></button>
+        <span style="color:var(--ink-muted);font-size:12px" id="lv-meta"></span></div>
+      <div class="liverow">
+        <img id="lv-prev" alt="live capture preview">
+        <div class="ticker" id="lv-ticker" aria-label="events"></div>
+      </div>
+      <div class="chips" id="lv-chips"></div>
+      <div class="clips" id="lv-clips"></div></div>`;
+    const setRec = async (mode, on) => {
+      try { await fetch(`api/record?mode=${mode}&on=${on ? 1 : 0}`); } catch (e) {}
+      load();
+    };
+    document.getElementById("lv-rec").onclick = () => setRec("manual", !(DATA.record || {}).manual);
+  }
+  const rec = DATA.record || {};
+  const rb = document.getElementById("lv-rec");
+  rb.className = "recbtn" + (rec.active ? " on" : "");
+  const el = rec.active ? Math.max(0, (s.elapsedMs || 0) - (rec.sinceMs || 0)) : 0;
+  rb.textContent = rec.active
+    ? `● REC ${Math.floor(el / 60000)}:${String(Math.floor(el / 1000) % 60).padStart(2, "0")}`
+    : `● ${T("rec")}`;
+  setHTML(document.getElementById("lv-clips"), (rec.clips || []).length
+    ? `<span style="color:var(--ink-muted)">${T("clips")}:</span>` +
+      (rec.clips || []).slice(-4).reverse().map(c =>
+        `<a class="cliplink" href="runs/${esc(rec.dir)}/${esc(c)}" download>🎞️ ${esc(c)}</a>`).join("")
+    : "");
+  const ph = document.getElementById("lv-phase");
+  ph.textContent = phaseText(s);
+  ph.className = "livephase " + phaseClass(s);
+  // live tracking assurance: during ARMED/RACING, tell the user whether this run
+  // is being captured with FULL context (cc+track+mode). Green = it will be
+  // attributed correctly; amber = still resolving a field.
+  const lt = document.getElementById("lv-track");
+  const racing = s.state === "ARMED" || s.state === "RACING";
+  const cc2 = s.ctx || {};
+  if (racing) {
+    const full = cc2.cc && cc2.track && cc2.mode;
+    lt.style.display = "";
+    lt.className = "conf " + (full ? "cok" : "cwarn");
+    lt.textContent = (full ? "✓ " : "… ") + T("trackingOk");
+    lt.title = T("trackingTip");
+  } else {
+    lt.style.display = "none";
+  }
+  document.getElementById("lv-clock").textContent = s.clock || "";
+  document.getElementById("lv-meta").textContent =
+    `${s.runs ?? 0} ${T("runs").toLowerCase()} · ${Math.floor((s.elapsedMs || 0) / 60000)}m ${T("session")}`;
+  const c = s.ctx || {};
+  const tk = c.track && trackOf(c.track);
+  setHTML(document.getElementById("lv-chips"),
+    [tk ? `${tk.cup && tk.cup.icon ? `<img class="bic" src="${A(tk.cup.icon)}" alt="">` : ""}${esc(locName(tk))}`
+        : (c.track && esc(String(c.track).replace(/^track\./, ""))),
+     null, c.mode === "ghost" ? `<img class="bic" src="${BOO}" alt=""> ` + T("ghost").toLowerCase() : c.mode]
+      .filter(Boolean).map(t => `<span class="badge">${t}</span>`).join("")
+    + (c.cc ? ccChip(c.cc) : "")
+    || `<span class="badge">${T("noContext")}</span>`);
+  setHTML(document.getElementById("lv-ticker"), (s.ticker || [])
+    .map(i => `<div><span class="tt">${fmtT(i.t).replace(/\.\d+$/, "")}</span><span class="em">${tickerEmoji(i.msg)}</span><span>${esc(i.msg)}</span></div>`)
+    .join("") || `<div class="tickempty">
+      <div class="step"><span class="n">1</span>🗺️ ${T("stepPick")}</div>
+      <div class="step"><span class="n">2</span>🚦 ${T("stepStart")}</div>
+      <div class="step"><span class="n">3</span>📝 ${T("stepWatch")}</div></div>`);
+  // preview refresh is handled by the standalone pollPreview() timer below.
+}
+
+// Live preview via fast JPEG polling (NOT an MJPEG stream). The stream leaked
+// server threads on Windows and, worse, when you switched tabs the <img> abort
+// fired onerror -> it fell back to a 1.5 s poll (~0.7 fps, the "1 frame per
+// second" lag that persisted after returning to the tab). Polling a small JPEG
+// at ~12 fps is robust: each request is short-lived (no lingering connection,
+// no thread pile-up), it survives tab-switches, and double-buffering (load into
+// a detached Image, swap on load) keeps it flicker-free. Only one request is in
+// flight at a time and none fire while the tab is hidden.
+let _prevBusy = false;
+function pollPreview() {
+  if (document.hidden || !DATA.live) return;
+  const img = document.getElementById("lv-prev");
+  if (!img || _prevBusy) return;
+  _prevBusy = true;
+  const next = new Image();
+  next.onload = () => { img.src = next.src; _prevBusy = false; };
+  next.onerror = () => { _prevBusy = false; };
+  next.src = "api/preview.jpg?t=" + Date.now();
+}
+setInterval(pollPreview, 80);  // ~12 fps when visible; skipped when hidden
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollPreview(); });
+
+window.addEventListener("resize", () => { const r = selectedRun(); if (r) wireTimeline(r); });
+load();
+</script>
+</body>
+</html>

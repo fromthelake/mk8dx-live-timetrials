@@ -1,0 +1,621 @@
+"""LiveTrial CLI — live capture-card mode with dashboard.
+
+Reads a DirectShow device BY NAME via ffmpeg (repo convention: names, not
+indexes), processes the newest frame (drop-when-behind), serves the live
+dashboard, and persists every completed run.
+
+Usage:
+    ..\\.venv\\Scripts\\python.exe livetrial\\watch.py --dshow-name "UGREEN 35287"
+        [--dshow-size 1920x1080] [--dshow-fps 30] [--port 8777]
+        [--db PATH] [--runs-dir livetrial/runs] [--no-easyocr]
+
+    ..\\.venv\\Scripts\\python.exe livetrial\\watch.py --list-devices
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import queue
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+# Cap the native math pools BEFORE cv2/numpy/torch import them: OpenMP/MKL
+# otherwise size their thread pools to the core count (~24), which oversubscribes
+# the CPU when the analysis loop, the media thread, and libx264 all run at once.
+os.environ.setdefault("OMP_NUM_THREADS", "2")
+os.environ.setdefault("MKL_NUM_THREADS", "2")
+
+import cv2
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from collections import deque
+
+from livetrial.clock import read_clock
+from livetrial.report import write_reports
+from livetrial.runner import RunProcessor
+from serve import RunStore, start_background
+
+
+def _describe(e: dict) -> str:
+    t = e["type"]
+    if t == "go":
+        return "GO! — run started"
+    if t == "lap":
+        return f"Lap {e['lap']}"
+    if t == "coin":
+        return f"Coins {e['from']} → {e['to']}"
+    if t == "mushrooms":
+        return f"Mushroom used ({e['to']} left)"
+    if t == "mushroom_use_1to0_ring_exit":
+        return "Last mushroom used (ring exit)"
+    if t.startswith("mushroom_use"):
+        return None  # the count event right after it tells the story
+    if t == "finish":
+        return "FINISH — result screen"
+    if t == "banner_won":
+        return "Ghost BEATEN"
+    if t == "banner_lost":
+        return "Lost vs ghost"
+    if t == "banner_new_record":
+        return "NEW RECORD"
+    return t
+
+
+class Narrator:
+    """Turns pipeline state changes into a human-readable live ticker."""
+
+    def __init__(self):
+        self.items = deque(maxlen=40)
+        self._state = "MENU"
+        self._ctx = {}
+        self._announced = {}   # survives cup-screen context resets: a value
+        self._ev_seen = {}     # re-detected after a reset is NOT news
+
+    def note(self, ms: int, msg: str):
+        self.items.appendleft({"t": ms, "msg": msg})
+
+    def step(self, proc: RunProcessor, ms: int):
+        st = proc.state
+        if st != self._state:
+            if st == "ARMED":
+                self.note(ms, "Countdown — race starting")
+            self._state = st
+        ctx = proc.an.ctx
+        tn = ctx.get("trackName") or {}
+        now = {"cc": ctx.get("cc"), "mode": ctx.get("mode"),
+               "track": tn.get("trackId") or tn.get("raw")}
+        # a track is only NEWS at confirm-level confidence: transient reads
+        # during screen fades can fuzzy-match the wrong track for a second
+        # before the quality race corrects them — don't announce those
+        track_sure = float(tn.get("ratio") or 0.0) >= 0.90
+        for key, label in (("track", "Track"), ("cc", "CC class"), ("mode", "Mode")):
+            if key == "track" and not track_sure:
+                continue
+            if now[key] and now[key] != self._announced.get(key):
+                self.note(ms, f"{label} detected: {now[key]}")
+                self._announced[key] = now[key]
+        if self._ctx.get("track") and not any(now.values()):
+            self.note(ms, "Cup screen — context reset")
+        self._ctx = now
+        run = proc.an.run
+        if run is not None:
+            seen = self._ev_seen.get(run["run"], 0)
+            for e in run["events"][seen:]:
+                msg = _describe(e)
+                if msg:
+                    self.note(ms, msg)
+            self._ev_seen[run["run"]] = len(run["events"])
+
+    def run_closed(self, run: dict, ms: int):
+        if run.get("aborted"):
+            if run.get("abortReason") == "result_skipped":
+                self.note(ms, f"Run {run['run']} finished — result screen skipped, no times read")
+            else:
+                self.note(ms, f"Run {run['run']} ABORTED ({run.get('abortReason', '?')})")
+        else:
+            p = (run.get("results") or {}).get("player") or {}
+            total = p.get("totalMs")
+            tt = f" — total {total // 60000}:{(total % 60000) / 1000:06.3f}" if total else ""
+            self.note(ms, f"Run {run['run']} finished{tt}")
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_DB = REPO_ROOT / "MK8DX Clean Assets"
+
+
+def list_devices() -> None:
+    proc = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+        capture_output=True, text=True)
+    print(proc.stderr)
+
+
+def ffmpeg_stream(name: str, size: str, fps: int, holder: dict | None = None):
+    """Yield BGR frames from a named DirectShow device; small queue drops
+    frames when processing falls behind (live rule: newest frame wins).
+    `holder` always receives the newest raw frame so the preview stream stays
+    smooth even when the analysis pipeline stalls (menu OCR, result reads)."""
+    w, h = (int(v) for v in size.lower().split("x"))
+    # -rtbufsize: DirectShow real-time buffer. This is a LATENCY vs drop trade:
+    # the default (~3 MB) overflows on a CPU spike (menu OCR, result read,
+    # encoder) -> "buffer too full, frame dropped" -> capture can die; but a
+    # HUGE buffer (e.g. 512 MB ~= 6 s at 720p) lets a backlog build during a
+    # reader stall and ffmpeg then delivers those OLD frames at 30 fps -> the
+    # laptop lags seconds behind the real screen. 32 MB (~12 frames, ~0.4 s) is
+    # the sweet spot: it absorbs a brief stall without letting latency balloon.
+    # Dropped frames are no longer fatal to race detection (arming tolerates a
+    # missed countdown digit), so we bias toward low latency.
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error",
+           "-f", "dshow", "-rtbufsize", "32M", "-thread_queue_size", "256",
+           "-video_size", size, "-framerate", str(fps),
+           "-i", f"video={name}",
+           "-pix_fmt", "bgr24", "-f", "rawvideo", "-"]
+    stop = threading.Event()
+    nbytes = w * h * 3
+
+    def spawn():
+        """Start ffmpeg + a reader thread; return (proc, queue, reader-stop)."""
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        q: queue.Queue = queue.Queue(maxsize=2)
+        rstop = threading.Event()
+
+        def reader():
+            while not rstop.is_set():
+                buf = proc.stdout.read(nbytes)
+                if len(buf) < nbytes:
+                    break
+                frame = np.frombuffer(buf, dtype=np.uint8).reshape(h, w, 3)
+                if holder is not None:
+                    holder["raw"] = frame
+                try:
+                    q.put_nowait(frame)
+                except queue.Full:
+                    try:
+                        q.get_nowait()  # drop oldest
+                        q.put_nowait(frame)
+                    except queue.Empty:
+                        pass
+            rstop.set()
+
+        threading.Thread(target=reader, daemon=True).start()
+        return proc, q, rstop
+
+    # Auto-reconnect: a live capture card can glitch mid-session (USB hiccup,
+    # HDMI resolution change, the Switch sleeping) -> ffmpeg exits with a dshow
+    # "I/O error". Rather than kill the whole watch, respawn ffmpeg and keep
+    # going; a truly-gone device (unplugged) fails repeatedly and we give up.
+    fails = 0
+    try:
+        while not stop.is_set():
+            proc, q, rstop = spawn()
+            got_any = False
+            while not stop.is_set():
+                try:
+                    yield q.get(timeout=2.0)
+                    got_any = True
+                except queue.Empty:
+                    if proc.poll() is not None:
+                        break  # ffmpeg died -> leave inner loop and reconnect
+            rstop.set()
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+            if stop.is_set():
+                break
+            err = (proc.stderr.read().decode("utf-8", "replace")[-200:]
+                   if proc.stderr else "").strip().replace("\n", " ")
+            fails = 0 if got_any else fails + 1  # reset once a session delivered frames
+            if fails > 15:
+                raise RuntimeError(f"ffmpeg capture keeps dying, giving up: {err}")
+            print(f"capture dropped, reconnecting in 1s... ({err[:120]})", flush=True)
+            time.sleep(1.0)
+    finally:
+        stop.set()
+
+
+def video_stream(path: str, speed: float = 1.0, holder: dict | None = None):
+    """Play a recorded video through the live pipeline in real time (demo /
+    test mode): frames are paced to the file's native fps so the dashboard
+    behaves exactly as with a capture card."""
+    cap = cv2.VideoCapture(path)
+    if not cap.isOpened():
+        raise SystemExit(f"cannot open video: {path}")
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    t0 = time.monotonic()
+    fno = 0
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        wait = t0 + fno / fps / speed - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        if holder is not None:
+            holder["raw"] = frame
+        yield frame
+        fno += 1
+
+
+class Recorder:
+    """Clip recorder -> H.264 via ffmpeg, at the capture card's FULL resolution
+    (the analysis pipeline downscales to 720p separately; clips are the
+    shareable artifact and stay crisp). All encoder input goes through ONE
+    dedicated writer thread draining a bounded queue, so the blocking
+    stdin.write never runs on the media thread — a slow/back-pressured encoder
+    can no longer freeze the live preview (notably at race-start when the
+    pre-roll is flushed). On queue overflow we drop the newest frame; clips
+    tolerate drops, the preview must never stall.
+
+    Crash-safety: ffmpeg writes an MKV (Matroska), which is written
+    incrementally and stays playable even if the process is killed mid-clip
+    (an interrupted MP4 is corrupt — its moov atom is only written on clean
+    close, which is what left a truncated clip unreadable). On a clean stop the
+    MKV is losslessly remuxed to MP4 (-c copy, sub-second, +faststart for
+    in-browser seeking) so the dashboard <video> keeps working; the MKV is then
+    removed. A crashed run's orphan MKV is recovered on the next startup."""
+
+    def __init__(self):
+        self.proc = None
+        self.path: Path | None = None      # final .mp4 (what callers/dashboard see)
+        self._raw: Path | None = None      # live-written .mkv (crash-safe)
+        self.size: tuple | None = None
+        self.lock = threading.Lock()
+        self._q: queue.Queue | None = None
+        self._writer: threading.Thread | None = None
+
+    @staticmethod
+    def _remux(raw: "Path | None", dst: Path) -> Path:
+        """Losslessly remux the crash-safe MKV to the final MP4. Returns the
+        MP4 on success (MKV deleted); on failure keeps and returns the still
+        playable MKV so a clip is never lost to a remux hiccup."""
+        if raw is None or not raw.exists():
+            return dst if dst.exists() else raw
+        try:
+            subprocess.run(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(raw),
+                 "-c", "copy", "-movflags", "+faststart", str(dst)],
+                check=True, timeout=60)
+            raw.unlink(missing_ok=True)
+            return dst
+        except Exception:
+            return raw
+
+    @classmethod
+    def recover_orphans(cls, runs_dir: Path) -> int:
+        """Remux any leftover clip_*.mkv (a run whose watch was killed before the
+        clean-stop remux) to its .mp4 sibling, so a crashed session's clip still
+        reaches the dashboard. Runs once at startup."""
+        n = 0
+        for mkv in runs_dir.glob("*/clip_*.mkv"):
+            mp4 = mkv.with_suffix(".mp4")
+            if not mp4.exists() and cls._remux(mkv, mp4) == mp4:
+                n += 1
+        return n
+
+    @property
+    def active(self) -> bool:
+        return self.proc is not None
+
+    def start(self, path: Path, size: tuple, preroll: list | None = None) -> None:
+        """Start a clip at `size`=(w,h). `preroll` = recent frames as JPEG bytes
+        (~15fps) flushed first so the clip includes the moments BEFORE the
+        trigger (track choice, cc badge). Preroll + live frames all flow through
+        the one writer thread, preroll first, so ordering is preserved."""
+        with self.lock:
+            if self.proc:
+                return
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # write an MKV (crash-safe: playable even if killed mid-clip); the
+            # caller-supplied .mp4 is produced by a lossless remux on stop().
+            self.path, self.size = path, size
+            self._raw = path.with_suffix(".mkv")
+            w, h = size
+            self.proc = subprocess.Popen(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                 "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", "30",
+                 # CRF 18 (near-transparent): CRF 23 smeared the fine icon detail
+                 # enough that solo-card identity re-analysis flipped (Toad ->
+                 # Wiggler). Times survive heavy compression; icon-NCC does not.
+                 "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                 "-threads", "2",  # cap encoder CPU: it must never starve the pipeline
+                 "-pix_fmt", "yuv420p", str(self._raw)],
+                stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self._q = queue.Queue(maxsize=120)  # ~4s at 30fps
+            proc, q = self.proc, self._q
+
+            def writer():
+                if preroll:
+                    for jpg in preroll:
+                        f = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+                        if f is None or f.shape[1] != w or f.shape[0] != h:
+                            continue
+                        b = f.tobytes()
+                        try:  # sampled ~15fps -> write twice for 30fps timing
+                            proc.stdin.write(b); proc.stdin.write(b)
+                        except OSError:
+                            return
+                while True:
+                    item = q.get()
+                    if item is None:  # stop sentinel: drain done
+                        break
+                    try:
+                        proc.stdin.write(item)
+                    except OSError:
+                        break
+
+            self._writer = threading.Thread(target=writer, daemon=True)
+            self._writer.start()
+
+    def write(self, frame: np.ndarray) -> None:
+        """Enqueue one full-res frame. Copies to independent bytes here (the
+        source buffer is reused by the capture reader) — cheap; the blocking
+        encoder write happens on the writer thread."""
+        q = self._q
+        if q is None:
+            return
+        try:
+            q.put_nowait(frame.tobytes())
+        except queue.Full:
+            pass  # drop newest — never block the media thread
+
+    def stop(self) -> Path | None:
+        with self.lock:
+            if not self.proc:
+                return None
+            path, raw, proc, q, writer = self.path, self._raw, self.proc, self._q, self._writer
+            self.proc = self._q = self._writer = self._raw = None
+        try:
+            q.put_nowait(None)  # sentinel: writer finishes the queue then returns
+        except Exception:
+            pass
+        if writer:
+            writer.join(timeout=10)
+        try:
+            proc.stdin.close()
+            proc.wait(timeout=10)
+        except Exception:
+            proc.kill()
+        return self._remux(raw, path)  # MKV -> MP4 (lossless), MKV removed
+
+
+_CROP_BOX: dict = {}  # frame-shape -> (y1,y2,x1,x2) crop, or None for "no crop"
+
+
+def crop_active(bgr: np.ndarray) -> np.ndarray:
+    """Crop the non-black active area (letterbox/pillarbox). The capture
+    geometry is stable, so the crop box is computed ONCE per input shape and
+    cached — this avoids running two full-frame np.where reductions on every
+    frame in both the analysis and media threads (they used to each re-detect).
+    Returns a VIEW; callers that keep the frame past the next capture must copy."""
+    key = bgr.shape[:2]
+    box = _CROP_BOX.get(key, "?")
+    if box == "?":
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        m = gray > 16
+        ys, xs = np.where(m.any(axis=1))[0], np.where(m.any(axis=0))[0]
+        # only trust (and cache) a detection that covers a real image — a black
+        # transition frame would otherwise cache a bogus box for the session
+        if len(ys) > bgr.shape[0] * 0.5 and len(xs) > bgr.shape[1] * 0.5:
+            y1, y2, x1, x2 = int(ys[0]), int(ys[-1] + 1), int(xs[0]), int(xs[-1] + 1)
+            box = (y1, y2, x1, x2) if (y2 - y1 < bgr.shape[0] - 8 or x2 - x1 < bgr.shape[1] - 8) else None
+            _CROP_BOX[key] = box
+        else:
+            box = None  # not confident this frame; retry next time (leave uncached)
+    if box:
+        return bgr[box[0]:box[1], box[2]:box[3]]
+    return bgr
+
+
+def normalize(bgr: np.ndarray) -> np.ndarray:
+    """Analysis canvas: cropped active area resized to 1280x720 (all anchors
+    assume that canvas). The clip recorder uses crop_active() directly to keep
+    the capture card's full resolution."""
+    if bgr.shape[:2] == (720, 1280):
+        return bgr
+    c = crop_active(bgr)
+    if c.shape[:2] == (720, 1280):
+        return c
+    return cv2.resize(c, (1280, 720))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--dshow-name")
+    ap.add_argument("--dshow-size", default="1920x1080")
+    ap.add_argument("--dshow-fps", type=int, default=30)
+    ap.add_argument("--play-video", help="demo mode: play a recorded video through the live pipeline in real time")
+    ap.add_argument("--speed", type=float, default=1.0, help="playback speed for --play-video (e.g. 2.0)")
+    ap.add_argument("--list-devices", action="store_true")
+    ap.add_argument("--db", default=str(DEFAULT_DB))
+    ap.add_argument("--runs-dir", default=str(Path(__file__).resolve().parent / "runs"))
+    ap.add_argument("--port", type=int, default=8777)
+    ap.add_argument("--lan", action="store_true", help="dashboard also reachable on the local network")
+    ap.add_argument("--no-easyocr", action="store_true")
+    args = ap.parse_args()
+
+    if args.list_devices:
+        list_devices()
+        return
+    if not args.dshow_name and not args.play_video:
+        sys.exit("--dshow-name is required (or --play-video / --list-devices)")
+    source_name = args.play_video and Path(args.play_video).name or args.dshow_name
+
+    session = datetime.now().strftime("live_%Y%m%d_%H%M%S")
+    out = Path(args.runs_dir) / session
+    out.mkdir(parents=True, exist_ok=True)
+
+    # recover any clip left as an unremuxed .mkv by a previously crashed watch
+    recovered = Recorder.recover_orphans(Path(args.runs_dir))
+    if recovered:
+        print(f"recovered {recovered} orphan clip(s) from a prior crash")
+
+    store = RunStore(Path(args.runs_dir))
+    store.live = True
+    start_background(store, args.port, lan=args.lan)
+
+    t0 = time.monotonic()
+    narrator = Narrator()
+
+    def persist(run):
+        # rewrite the session report so completed runs survive a restart;
+        # RunStore reads reports from disk, so no in-memory push needed
+        ms = int((time.monotonic() - t0) * 1000)
+        # stamp each run once with a stable wall-clock at close: the report
+        # mtime is shared by every run in a session (the whole file is
+        # rewritten each time), so sorting/displaying by it collapsed all of a
+        # session's runs to one time. closedAt (epoch, for correct ordering) +
+        # closedAtStr (yyyy-mm-dd HH:MM, human) are per-run and immutable.
+        if run and not run.get("closedAt"):
+            now = datetime.now()
+            run["closedAt"] = now.timestamp()
+            run["closedAtStr"] = now.strftime("%Y-%m-%d %H:%M")
+        write_reports(out, f"live:{source_name}", 0.0, ms, proc.runs)
+        if run:
+            narrator.run_closed(run, ms)
+
+    proc = RunProcessor(Path(args.db), out, use_easyocr=not args.no_easyocr, on_run=persist)
+    # cap the OCR (torch) thread pool: on CPU, easyocr defaults to one intra-op
+    # thread PER CORE (~24), which floods the scheduler during a menu OCR read
+    # and stalls the per-frame analysis loop. 4 is plenty — OCR only runs in
+    # menus / on the result screen, never during racing, so this costs no
+    # accuracy but keeps the live feed smooth.
+    try:
+        import torch
+        torch.set_num_threads(4)
+    except Exception:
+        pass
+    # cap OpenCV's internal pool too: the main loop + media thread both hammer
+    # cvtColor/resize/imencode at once, so an uncapped pool oversubscribes cores
+    # and steals the headroom libx264 needs. (OMP/MKL caps are set at import.)
+    cv2.setNumThreads(2)
+    print(f"capturing '{source_name}' — dashboard: http://127.0.0.1:{args.port}/")
+    frames = 0
+    clock_txt, clock_ms = None, 0
+    holder: dict = {}
+    stream = (video_stream(args.play_video, args.speed, holder) if args.play_video
+              else ffmpeg_stream(args.dshow_name, args.dshow_size, args.dshow_fps, holder))
+
+    # media thread: preview + clip recording straight off the newest captured
+    # frame at a fixed 30fps clock — the MJPEG stream stays smooth and clips
+    # keep wall-clock timing even while the pipeline is busy (menu OCR,
+    # result-screen reads used to freeze the feed for hundreds of ms)
+    stop_preview = threading.Event()
+    rec = Recorder()
+    store.record["dir"] = out.name
+
+    # rolling pre-roll: last ~15s as JPEG (~15fps) so an auto-clip can start
+    # BEFORE its trigger — the track pick and cc badge end up in the clip
+    preroll: deque = deque(maxlen=225)
+
+    def media_loop():
+        last, full, tick = None, None, 0
+        while not stop_preview.is_set():
+            t_next = time.monotonic() + 1 / 30
+            raw = holder.get("raw")
+            if raw is not None:
+                if raw is not last:
+                    full = crop_active(raw)  # capture's full-res active area
+                    last = raw
+                if full is not None:
+                    rec.write(full)  # full-res clip; drops fill dropped frames
+                    tick += 1
+                    if tick % 2 == 0:  # ~15fps: preview + pre-roll buffer
+                        # full-frame JPEG is ONLY needed to seed the pre-roll ring,
+                        # which is unused while recording -> skip that encode during
+                        # a race (it was produced and discarded every ~66ms).
+                        if not rec.active:
+                            ok, jpg = cv2.imencode(".jpg", full, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+                            if ok:
+                                preroll.append(jpg.tobytes())
+                        small = cv2.resize(full, (640, 360))
+                        ok, jpg = cv2.imencode(".jpg", small, [int(cv2.IMWRITE_JPEG_QUALITY), 72])
+                        if ok:
+                            store.set_preview(jpg.tobytes())
+            dt = t_next - time.monotonic()
+            if dt > 0:
+                time.sleep(dt)
+
+    threading.Thread(target=media_loop, daemon=True).start()
+    rec_hold_until = 0
+    try:
+        for raw in stream:
+            ms = int((time.monotonic() - t0) * 1000)
+            frame = normalize(raw)
+            proc.feed(frame, ms)
+            frames += 1
+            narrator.step(proc, ms)
+            # live race clock (italic 7-seg at the timer anchor) — display aid
+            if proc.state == "RACING" and frames % 5 == 0:
+                got = read_clock(frame)
+                if got:
+                    clock_txt, clock_ms = got, ms
+            if proc.state != "RACING" or ms - clock_ms > 3000:
+                clock_txt = None
+            # clip recording — fully automatic, no buttons needed: every run
+            # becomes a clip from ~15s pre-roll (track pick + cc registration)
+            # through the read result screen, +2.5s tail. The manual REC
+            # button only adds ad-hoc recording outside runs.
+            want = bool(store.record.get("manual")) or \
+                proc.state in ("ARMED", "RACING") or proc.pending is not None
+            if want:
+                rec_hold_until = ms + 2500
+                if not rec.active:
+                    manual = bool(store.record.get("manual"))
+                    tag = "" if manual else f"_run{len(proc.runs) + 1:02d}"
+                    # record at the capture card's full resolution (crop_active),
+                    # not the 720p analysis canvas — clips stay crisp for sharing
+                    rraw = holder.get("raw")
+                    rc = crop_active(rraw) if rraw is not None else frame
+                    rsize = (rc.shape[1], rc.shape[0])  # (w, h)
+                    rec.start(out / f"clip_{datetime.now():%H%M%S}{tag}.mp4",
+                              rsize, preroll=None if manual else list(preroll))
+                    preroll.clear()
+                    store.record.update(active=True, file=rec.path.name, sinceMs=ms)
+            elif rec.active and ms > rec_hold_until:
+                done = rec.stop()
+                store.record.update(active=False, file=None)
+                if done is not None:
+                    store.record["clips"] = (store.record.get("clips") or [])[-11:] + [done.name]
+                    narrator.note(ms, f"Clip saved: {done.name}")
+            ctx = proc.an.ctx
+            tn = ctx.get("trackName") or {}
+            store.set_live_state({
+                "state": proc.state, "frames": frames, "elapsedMs": ms,
+                "runs": len(proc.runs),
+                "clock": clock_txt,
+                "reading": proc.pending is not None,
+                "ctx": {"cc": ctx.get("cc"), "mode": ctx.get("mode"),
+                        "track": tn.get("trackId") or tn.get("raw")},
+                "current": ({k: proc.an.run.get(k) for k in ("run", "lapCount", "coins", "lap", "mushrooms")}
+                            if proc.an.run else None),
+                "ticker": list(narrator.items)[:25],
+            })
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop_preview.set()
+        rec.stop()
+        proc.finalize(int((time.monotonic() - t0) * 1000))
+        persist(None)
+        print(f"session saved: {out}")
+    if args.play_video:
+        # demo playback finished: keep the dashboard up so results stay visible
+        store.live = False
+        print("video ended — dashboard blijft bereikbaar (Ctrl+C om te stoppen)")
+        try:
+            while True:
+                time.sleep(3600)
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()
