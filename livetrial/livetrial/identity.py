@@ -153,6 +153,84 @@ def _tire_disambiguate(work, box, res, *, margin=0.03, diag_pct=60, min_diag=8):
     return out
 
 
+_FLAG_GRID = (4, 6)  # rows x cols of the coarse colour-position grid
+
+
+def _flag_grid_feature(rgb01, mask, gr, gc):
+    """Coarse per-cell masked mean colour (gr x gc cells, 3ch) — captures WHERE
+    the colours sit, which the whole-box mean-RGB drops."""
+    H, W = rgb01.shape[:2]
+    ys = np.linspace(0, H, gr + 1).astype(int)
+    xs = np.linspace(0, W, gc + 1).astype(int)
+    feat = np.zeros((gr * gc, 3), np.float32)
+    k = 0
+    for i in range(gr):
+        for j in range(gc):
+            sub = rgb01[ys[i]:ys[i + 1], xs[j]:xs[j + 1]]
+            m = mask[ys[i]:ys[i + 1], xs[j]:xs[j + 1]]
+            w = float(m.sum())
+            if w > 1e-3:
+                feat[k] = (sub * m[:, :, None]).reshape(-1, 3).sum(0) / w
+            elif sub.size:
+                feat[k] = sub.reshape(-1, 3).mean(0)
+            k += 1
+    return feat
+
+
+def _flag_disambiguate(work, box, res, *, margin=0.06, flip=0.04):
+    """Break a washed-out flag near-tie on COLOUR-POSITION structure.
+
+    On the small (54x36), translucent flag crop the whole-box masked-RGB score
+    ties every red-ish flag: the Union Jack (blue field + white/red crosses)
+    scored 0.721 behind Morocco (0.737, a red field + green star) — GB not even
+    top-3, because a flat mean-RGB throws away WHERE the colours sit. When the
+    top flags tie (top1-topN <= margin), re-score just those candidates on a
+    coarse gr x gc grid of masked mean colours (the same colour-position idea
+    the flags differ by) and flip to the grid winner ONLY when it beats the
+    whole-box winner's grid score by >= flip. That decisiveness gate keeps
+    genuinely-close reads on their whole-box answer (a Netherlands crop with a
+    thin card-yellow strip bleeding in still reads NL, never India). Scoped to
+    the flag field; identity_matcher's core is untouched."""
+    top = res.get("topk") or res.get("top3") or []
+    if len(top) < 2:
+        return res
+    s0 = float(top[0][1])
+    tie = [rid for rid, v in top if s0 - float(v) <= margin]
+    if len(tie) < 2:
+        return res
+    st = cam._ensure_loaded()
+    g = st["groups"]["flags"]
+    idmap = {rid: i for i, rid in enumerate(g["ids"])}
+    if any(r not in idmap for r in tie):
+        tie = [r for r in tie if r in idmap]
+    if len(tie) < 2:
+        return res
+    x, y, w, h = box
+    tw, th = int(round(w)), int(round(h))
+    dx, dy = int(res.get("dx", 0)), int(res.get("dy", 0))
+    qx, qy = int(round(x)) + dx, int(round(y)) + dy
+    q = work[qy:qy + th, qx:qx + tw]
+    if q.shape[:2] != (th, tw):
+        return res
+    rgbs, m3s, _ = cam._sized_group("flags", tw, th)
+    gr, gc = _FLAG_GRID
+    qf = _flag_grid_feature(cv2.cvtColor(q, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0,
+                            np.ones((th, tw), np.float32), gr, gc)
+    denom = float(gr * gc * 3)
+    gscore = {}
+    for rid in tie:
+        i = idmap[rid]
+        tf = _flag_grid_feature(rgbs[i], m3s[i][:, :, 0], gr, gc)
+        gscore[rid] = 1.0 - float(np.abs(qf - tf).sum()) / denom
+    winner = max(tie, key=lambda r: gscore[r])
+    base = res.get("id")
+    if winner == base or gscore[winner] - gscore.get(base, 0.0) < flip:
+        return res
+    out = cam.identify_crop_search(work, box, "flags", subset_ids=[winner], search=1)
+    out["flag_grid_tiebreak"] = True
+    return out
+
+
 def _anchor_delta(race_key: str) -> float:
     """Vertical distance between the ghost and player card anchors (px)."""
     o = _GRID[race_key]["owners"]
@@ -379,13 +457,20 @@ class IdentityReader:
                 r = _tire_disambiguate(work, wbox, r)
             out[kind] = _slim(r)
         fx, fy, fw, fh = slots["flag"]
+        # The flag is read from the PRISTINE frame, never the ghost's
+        # saturation-restored `work`: sat-restore (tuned for dimmed character
+        # avatars) drives an already-saturated flag's colours to the clip
+        # ceiling and rotates the white regions, which pushed a Union Jack out
+        # of the top-40 candidates. Flags carry their own strong saturation, so
+        # the restore only hurts them.
+        fsrc = bgr
         # no-nationality guard: a profile without a flag leaves the slot as
         # flat card background (solid yellow/grey) — matching that against
         # real flags produced confident nonsense (Mauritania, Germany).
         # A real flag has strong internal contrast; a flat patch has none.
         fy1, fy2 = int(oy + fy + 2), int(oy + fy + fh - 2)
         fx1, fx2 = int(ox + fx + 2), int(ox + fx + fw - 2)
-        fcrop = work[fy1:fy2, fx1:fx2]
+        fcrop = fsrc[fy1:fy2, fx1:fx2]
         # SPATIAL flatness per channel: a saturated flat color has a huge
         # cross-channel std (yellow: B~50 vs G~240) — that fooled a naive
         # crop.std(). Calibrated: real flags score std 84-89, an empty slot
@@ -396,8 +481,12 @@ class IdentityReader:
         if flat:
             out["flag"] = None
         else:
-            # APK flag fix: the slot is 2-3px roomier than the flag -> inset crop
-            flag = cam.identify_crop_search(work, (ox + fx + 2, oy + fy + 2, fw - 4, fh - 4), "flags", search=5)
+            # APK flag fix: the slot is 2-3px roomier than the flag -> inset crop.
+            # search=2 (not 5): the flag box is hand-calibrated (54x36 @ (388,15)),
+            # so the wide +-5px sweep was over-checking (49 -> 25 positions).
+            fbox = (ox + fx + 2, oy + fy + 2, fw - 4, fh - 4)
+            flag = cam.identify_crop_search(fsrc, fbox, "flags", search=2, topk=10)
+            flag = _flag_disambiguate(fsrc, fbox, flag)
             out["flag"] = _slim(flag)
         return out
 
