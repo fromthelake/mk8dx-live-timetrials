@@ -600,13 +600,13 @@ const trackIcon = r => { const t = trackId(r) && trackOf(trackId(r)); return t &
 const cupOf = r => { const t = trackId(r) && trackOf(trackId(r)); return t && t.cup ? t.cup : null; };
 const cupImg = (cup, cls) => cup && cup.icon
   ? `<img class="${cls || "cupic"}" src="${A(cup.icon)}" alt="${esc(locName(cup) || "")}" title="${esc(locName(cup) || "")}" loading="lazy">` : "";
-// the real in-game finish banners (Clean Assets cutouts, localized)
+// the real in-game finish banners (Clean Assets hud/templates, localized)
 const BOO = "assets/images/items/icons/028_boo.png";
 const outcomeBanner = (cls, height) => {
   const file = { won: "070_finish_banner_won", rec: "071_finish_banner_new_record",
                  lost: "072_finish_banner_lost" }[cls];
   return file ? `<img class="obanner" style="height:${height}px"
-    src="assets/cutouts/images/${file}_${LANG === "nl" ? "nl" : "en"}.png" alt="${cls}">` : "";
+    src="assets/images/hud/templates/${LANG === "nl" ? "nl" : "en"}/${file}.png" alt="${cls}">` : "";
 };
 // "Do we know this run is good?" — a green/amber confidence chip from signals the
 // pipeline already produces. Green = accepted AND the player lap times SUM to the
