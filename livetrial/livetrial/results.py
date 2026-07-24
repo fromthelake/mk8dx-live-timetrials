@@ -18,17 +18,10 @@ import re
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-# NOTE: the per-digit scale sweep (0.85-1.2) in the SevenSegmentOCRProbe LOOKS
+# NOTE: the per-digit scale sweep (0.85-1.2) in the segment decode LOOKS
 # wasteful for a clean capture card (canonical 1280x720, scale exactly 1.0), but
 # a measured A/B (scale locked to 1.0) gave BYTE-IDENTICAL times AND no speedup:
-# the ~580ms/read cost is the engine's core segment decode, not the sweep. So
-# there is nothing to gain by tuning the workflow config here; kept as-is.
-_WORKFLOW_DIR = REPO_ROOT / "runtime" / "webcam_experiments" / "player_card_node_lab" / "workflows"
-WORKFLOWS = {
-    3: _WORKFLOW_DIR / "MK8_Capture_Card_Grid_OCR_AutoY_v001.json",
-    7: _WORKFLOW_DIR / "MK8_Capture_Card_Grid_OCR_AutoY_7Lap_v001.json",
-}
+# the ~580ms/read cost is the engine's core segment decode, not the sweep.
 _LAPIDX_CFG = Path(__file__).resolve().parent.parent / "config" / "lapindex"
 
 _TIME_RE = re.compile(r"^(\d):([0-5]\d)\.(\d{3})$")

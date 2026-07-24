@@ -31,10 +31,10 @@ import numpy as np
 # --------------------------------------------------------------------------- #
 # Constants (ported verbatim from workflow_lab.py ~86-186)
 # --------------------------------------------------------------------------- #
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-GRID_PATH = _REPO_ROOT / "runtime" / "grid_sandbox" / "new_relative_grid_combined.json"
-SEGMENT_TEMPLATE_LAP = _REPO_ROOT / "runtime" / "segment_profiles" / "manual_edit" / "template_7segments_17x25.png"
-SEGMENT_TEMPLATE_TOTAL = _REPO_ROOT / "runtime" / "segment_profiles" / "manual_edit" / "template_7segments_18x29.png"
+_DATA = Path(__file__).resolve().parent / "data"
+GRID_PATH = _DATA / "new_relative_grid_combined.json"
+SEGMENT_TEMPLATE_LAP = _DATA / "template_7segments_17x25.png"
+SEGMENT_TEMPLATE_TOTAL = _DATA / "template_7segments_18x29.png"
 
 CANONICAL_SIZE = (1280, 720)
 

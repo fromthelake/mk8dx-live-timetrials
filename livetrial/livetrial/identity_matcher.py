@@ -547,7 +547,7 @@ KIND_GROUP = {"character": "characters", "kart": "bodies", "wheel": "tires", "gl
 # deploy-anchorruimte -> kaartruimte: kaartmaat in deploy-px (kalibratie
 # 2026-07-12 op de v1-grid-slotcentra; alle 5 centra passen binnen ~1 px)
 DEPLOY_CARD = {"3laps": (682.0, 227.0), "7laps": (682.0, 297.4)}
-_TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "benchmarks" / "kart_config_card_templates"
+_TEMPLATE_DIR = Path(__file__).resolve().parent / "data" / "kart_config_card_templates"
 _REG_HALF = 0.5
 _REG_PAD_X, _REG_PAD_UP, _REG_PAD_DOWN = 26, 34, 50
 

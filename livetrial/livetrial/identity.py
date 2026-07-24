@@ -31,10 +31,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 
 os.environ.setdefault("MK8_CLEAN_ASSETS_ROOT", str(REPO_ROOT / "MK8DX Clean Assets"))
-if str(REPO_ROOT / "scripts") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-import clean_assets_matcher as cam  # noqa: E402
+from . import identity_matcher as cam  # noqa: E402
 
 KINDS = ("character", "kart", "wheel", "glider", "flag")
 _GRID = json.loads((CONFIG_DIR / "new_relative_grid_combined.json").read_text(encoding="utf-8"))
