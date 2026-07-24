@@ -101,6 +101,13 @@ def _saturation_restore(crop: np.ndarray) -> np.ndarray:
     return crop
 
 
+# Diagnostic hook: when the env flag LT_GRID_DEBUG is set, _read_card records the
+# exact card box + the five loadout slot boxes it placed, so a tool can project
+# the identity grid onto the result screen for visual verification. Empty and
+# untouched in normal operation.
+_GRID_DEBUG: list = []
+
+
 class IdentityReader:
     # Fixed capture-card grid (docs/capture_card_grid_templates.md). The card is
     # at a FIXED position; only the physical slot (top/bottom), lap count, and
@@ -111,8 +118,23 @@ class IdentityReader:
     # yp = lap-1 circle top; y1 = yp - HEADER; the 30px offset needs no special
     # case because yp moves with it. x1/x2 and heights are the documented values.
     _CARD_X = (549, 1232)
+    # timetrail-box top-left = lap-1 circle top - HEADER. These values are tuned
+    # to the probe's matched circle reference (empirically correct); a check vs
+    # the hand-labelled COCO ground truth confirmed the card x1/x2, heights and
+    # this header already place the nominal card box right. The identity-slot
+    # drift that flipped lookalikes (King Boo<->Metal Mario, Monster<->Slim) came
+    # NOT from here but from register_card's re-alignment (see _read_card).
     _CARD_HEADER = {3: 78, 7: 59}
     _CARD_HEIGHT = {3: 227, 7: 298}
+
+    # Flag box: hand-corrected to 54x36 at offset (388,15) from the timetrail
+    # top-left (was 55x38 @ (388,14) in the DB); flags don't shift with lap mode.
+    # A per-field Y nudge was tried on top of the deploy offsets but REGRESSED
+    # matching: identify_crop_search already searches +-3px internally, so a
+    # sub-3px box shift just moves that window and flips lookalikes; the residual
+    # lookalikes (King Boo/Metal Mario, Monster/Slim) are a matcher-decision
+    # problem, not a placement one.
+    _FLAG_BOX = (388.0, 15.0, 54.0, 36.0)
 
     def __init__(self, easyocr_reader=None):
         self._reader = easyocr_reader
@@ -177,11 +199,27 @@ class IdentityReader:
     # -- per-owner loadout ---------------------------------------------------
     def _read_card(self, bgr, card_box, owner: str, laps: str, *, name_override=True) -> dict:
         x1, y1, x2, y2 = card_box
-        reg = cam.register_card(bgr, card_box, owner, laps) or \
-            {"dx": 0.0, "dy": 0.0, "sx": 1.0, "sy": 1.0, "score": 0.0, "fallback": True}
+        # Nominal placement: on the capture card the grid is FIXED (no
+        # perspective warp), so the label-calibrated card box + the database
+        # deploy offsets already land the slots to ~0.5px. register_card was
+        # built for the warped camera/phone path; on this fixed grid its
+        # template re-alignment overrides the (now-correct) card box and adds
+        # residual (measured net -4 vs nominal on the 12 scenarios), so it is
+        # bypassed here.
+        reg = {"dx": 0.0, "dy": 0.0, "sx": 1.0, "sy": 1.0, "score": 1.0, "fallback": False}
         cw, ch = (x2 - x1) * reg["sx"], (y2 - y1) * reg["sy"]
         ox, oy = x1 + reg["dx"], y1 + reg["dy"]
         slots = cam.deploy_slot_boxes(laps, cw, ch)
+        # override the flag slot with the hand-corrected box (deploy-scaled)
+        dw, dh = cam.DEPLOY_CARD[laps]
+        fb = self._FLAG_BOX
+        slots = dict(slots)
+        slots["flag"] = (fb[0] / dw * cw, fb[1] / dh * ch, fb[2] / dw * cw, fb[3] / dh * ch)
+        if os.environ.get("LT_GRID_DEBUG"):
+            _GRID_DEBUG.append({"owner": owner, "cardBox": (int(x1), int(y1), int(x2), int(y2)),
+                "slots": {k: (int(ox + slots[k][0]), int(oy + slots[k][1]),
+                              int(slots[k][2]), int(slots[k][3]))
+                          for k in ("character", "kart", "wheel", "glider", "flag")}})
         work = bgr
         if owner == "ghost":
             work = bgr.copy()

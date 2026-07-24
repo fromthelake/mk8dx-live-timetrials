@@ -22,11 +22,19 @@ player_lap_1..N, ghost_total, ghost_lap_1..N with values like "1:26.950".
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, Iterable
 
 import cv2
 import numpy as np
+
+# Diagnostic hook: when LT_GRID_DEBUG is set, each run_frame appends one entry
+# to this list recording the absolute 7-segment digit/field slot boxes it built
+# (for the SELECTED y-layout), mirroring identity._GRID_DEBUG. Empty and
+# untouched in normal operation. A tool can then project the OCR grid onto the
+# result screen for visual verification.
+_GRID_DEBUG: list = []
 
 # --------------------------------------------------------------------------- #
 # Constants (ported verbatim from workflow_lab.py ~86-186)
@@ -639,11 +647,14 @@ class OcrEngine:
                 hint_x, hint_y,
             )
 
+        dbg_on = bool(os.environ.get("LT_GRID_DEBUG"))
+
         def read_race(race_key: str, layout: dict[str, Any]) -> dict[str, Any]:
             grid_owners = (((self.rel_grid.get(race_key) or {}).get("owners") or {}))
             offsets = SEGMENT_OFFSETS[race_key]
             fields: dict[str, str] = {}
             details: list[dict[str, Any]] = []
+            dbg_boxes: list[dict[str, Any]] = []
             layout_offset_y = float(layout["offset_y_px"])
             for owner in owners:
                 polarity_owner = digit_polarity_owner(owner)
@@ -662,6 +673,9 @@ class OcrEngine:
                     char, conf, _states, tmeta = read_segment_digit(read_box, polarity_owner, "total", slot_idx, seg_total)
                     total_chars.append(char)
                     details.append({"field": f"{owner}_total", "char": char, "confidence": conf})
+                    if dbg_on:
+                        dbg_boxes.append({"owner": owner, "kind": "total", "field": f"{owner}_total",
+                                          "slotIdx": slot_idx, "box": [int(v) for v in read_box]})
                 if total_chars:
                     fields[f"{owner}_total"] = "".join(total_chars)
                 for lap_idx, row in enumerate(owner_grid.get("lap_digits_rel") or [], start=1):
@@ -677,6 +691,9 @@ class OcrEngine:
                         char, conf, _states, tmeta = read_segment_digit(read_box, polarity_owner, "lap", slot_idx, seg_lap)
                         lap_chars.append(char)
                         details.append({"field": f"{owner}_lap_{lap_idx}", "char": char, "confidence": conf})
+                        if dbg_on:
+                            dbg_boxes.append({"owner": owner, "kind": "lap", "field": f"{owner}_lap_{lap_idx}",
+                                              "lapIdx": lap_idx, "slotIdx": slot_idx, "box": [int(v) for v in read_box]})
                     if lap_chars:
                         fields[f"{owner}_lap_{lap_idx}"] = "".join(lap_chars)
 
@@ -719,6 +736,9 @@ class OcrEngine:
                 "race_key": race_key,
                 "fields": fields,
                 "score": float(score),
+                "layout_name": str(layout.get("name")),
+                "layout_offset_y": layout_offset_y,
+                "_dbgBoxes": dbg_boxes,
             }
 
         layout_candidates = [
@@ -729,6 +749,15 @@ class OcrEngine:
         race_results = [read_race(key, layout) for layout in layout_candidates for key in race_keys]
         selected = sorted(race_results, key=lambda item: float(item.get("score", 0.0)), reverse=True)[0]
         fields = dict(selected["fields"])
+        if dbg_on:
+            _GRID_DEBUG.append({
+                "raceKey": selected.get("race_key"),
+                "layout": selected.get("layout_name"),
+                "layoutOffsetY": selected.get("layout_offset_y"),
+                "playerSlot": resolved_player_slot,
+                "swapped": resolved_player_slot == "top",
+                "boxes": selected.get("_dbgBoxes") or [],
+            })
         if resolved_player_slot == "top":
             fields = _swap_player_ghost_keys(fields)
         return fields
