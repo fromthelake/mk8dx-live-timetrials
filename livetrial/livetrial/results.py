@@ -151,15 +151,8 @@ class ResultReader:
     def _engine(self, lap_count: int):
         key = 7 if lap_count == 7 else 3
         if key not in self._engines:
-            src = REPO_ROOT / "src"
-            if str(src) not in sys.path:
-                sys.path.insert(0, str(src))
-            from mk8_production.workflow_ocr_engine import (
-                WorkflowOcrEngine,
-                WorkflowOcrEngineConfig,
-            )
-            self._engines[key] = WorkflowOcrEngine(
-                WorkflowOcrEngineConfig(workflow_path=WORKFLOWS[key], warm_rfdetr=False))
+            from .ocr import OcrEngine
+            self._engines[key] = OcrEngine(key)
         return self._engines[key]
 
     # The result card has stable vertical positions: with the ghost-data
