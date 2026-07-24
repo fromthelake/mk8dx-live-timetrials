@@ -35,7 +35,6 @@ from .runner import BasePipelineRunner
 from .serialization import WORKFLOW_SCHEMA_VERSION, normalize_workflow_document, normalize_workflow_node
 from .validation import GUIDED_DEBUG_HINTS, WorkflowValidationWarning, validate_workflow_graph
 from .candidates import Candidate, candidate_summary, normalize_candidate
-from .dataset_checks import coco_dataset_baseline
 from .submission_preview import build_submission_preview
 
 __all__ = [
@@ -84,6 +83,5 @@ __all__ = [
     "validate_workflow_graph",
     "candidate_summary",
     "build_submission_preview",
-    "coco_dataset_baseline",
     "normalize_candidate",
 ]
