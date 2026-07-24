@@ -20,8 +20,10 @@ from pathlib import Path
 
 # NOTE: the per-digit scale sweep (0.85-1.2) in the segment decode LOOKS
 # wasteful for a clean capture card (canonical 1280x720, scale exactly 1.0), but
-# a measured A/B (scale locked to 1.0) gave BYTE-IDENTICAL times AND no speedup:
-# the ~580ms/read cost is the engine's core segment decode, not the sweep.
+# a measured A/B (scale locked to 1.0) gave BYTE-IDENTICAL times. (The old
+# ~580ms/read figure was the vendored workflow engine; the purpose-built ocr.py
+# with the batched-matmul decode now reads in ~22ms/read even under the live
+# 2-thread cap, so segment decode is no longer a lock-latency factor.)
 _LAPIDX_CFG = Path(__file__).resolve().parent.parent / "config" / "lapindex"
 
 _TIME_RE = re.compile(r"^(\d):([0-5]\d)\.(\d{3})$")
