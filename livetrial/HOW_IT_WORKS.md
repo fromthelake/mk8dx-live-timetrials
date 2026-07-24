@@ -321,12 +321,16 @@ Steps (`_read_card`), on the fixed box:
 3. **Deploy slot boxes** (`deploy_slot_boxes`) — character / kart / wheel / glider
    / flag ROIs within the registered card.
 4. **Character first** (it conditions body/glider colour variants), then the rest.
-   - **Robust offset-grid** (`_identify_slot_robust`): every slot is matched over
-     a **±2 px start-offset grid**, taking the best. *Why:* `identify_crop_search`
-     ranks its top-3 candidates from the (0,0) offset only; a ~1 px registration
-     residual pushed the true part out of that first-round top-3 (Toad dropped to
-     0.74 at (0,0) but hit 0.84 one pixel over → Wiggler won; Roller lost to
-     gold_wheels the same way). The grid feeds the residual back as start offsets.
+   - **Per-(lap × slot × field) Y calibration** (`_SLOT_Y_CAL`): the fixed capture
+     card renders the top/bottom cards on slightly different sub-pixel grids, so the
+     DB deploy offsets land a few px off per slot. The nominal box is nudged by the
+     measured optimum, then **trusted** — a plain ±1 px internal search instead of
+     the old ±2 px start-offset grid (which maximised score over 25 offsets and, on
+     razor-thin lookalikes, found the offset where the WRONG candidate peaked).
+   - **Lookalike tie-breaks** on the calibrated box: `_char_achromatic_rerank`
+     recovers a bright chromatic character (King Boo) that a colourless one (Metal
+     Mario) beats only via pooled gain normalisation; `_tire_disambiguate` re-scores
+     near-tie tires (Monster/Slim/Ancient/Triforce) on their discriminative hub.
    - **Name strip** (`_read_name_strip`): player card strip = the **character
      name** (authoritative override at fuzzy ≥ 0.78 — it beats a lookalike icon
      in the merge); ghost strip = the **user name** ("Nin★Chris"; the Nintendo
@@ -406,7 +410,7 @@ only; nothing downstream depends on it.**
 | Lap-index x / Y_EXPECTED | x 1018 / {3:208, 7:392} | `config/lapindex`, results |
 | Result y-shift fallback | {3:(0,30,236), 7:(0,-32,304)} | `Y_SHIFT_CANDIDATES` |
 | Result sampling | +2 s .. 20 s, accept on lap sum | runner, results |
-| Identity robust grid | ±2 px offsets | `_identify_slot_robust` |
+| Identity slot Y calibration | per lap×slot×field, ±1 px search | `_SLOT_Y_CAL`, `_read_card` |
 | Flag no-nationality guard | per-channel std < 50 | `_read_card` |
 | Clock | anchor 1035,39,236×48, shear −0.138 | clock.py |
 | Clip | H.264 720p30 CRF 18, 15 s pre-roll | watch.py `Recorder` |

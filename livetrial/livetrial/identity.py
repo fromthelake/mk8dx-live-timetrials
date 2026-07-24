@@ -38,26 +38,119 @@ KINDS = ("character", "kart", "wheel", "glider", "flag")
 _GRID = json.loads((CONFIG_DIR / "new_relative_grid_combined.json").read_text(encoding="utf-8"))
 
 
-def _identify_slot_robust(bgr, box, group, *, subset_ids=None):
-    """identify_crop_search over a +-2px start-offset grid; the offset whose
-    result scores highest wins.
+def _char_achromatic_rerank(work, box, res, *, margin=0.10):
+    """Recover a bright chromatic character (King Boo) that a colourless one
+    (Metal Mario) beats only because of POOLED gain normalisation.
 
-    Why: identify_crop_search ranks its top-3 candidates from the (0,0) offset
-    ONLY, then position-searches just those three. A ~1px card-registration
-    residual can push the true id out of that first-round top-3 (measured: on a
-    solo card Toad's own icon dropped below dry_bones/wiggler at (0,0) but hit
-    0.84 one pixel over — so it never entered the search and Wiggler won). The
-    grid feeds the matcher the residual as start offsets, so the true id's
-    optimum is seen. ~25 calls, character-only, result-screen frames only."""
+    identify_crop normalises the query to the mean brightness of the whole
+    candidate pool, then compares against every template with that one gain.
+    Metal Mario is mid-grey, King Boo near-white; the pooled gain under-brightens
+    a King Boo crop so it matches its own bright template poorly (measured: King
+    Boo 0.74 in-pool vs 0.885 with its own gain, dropping to rank 6 while Metal
+    Mario wins by 0.06). Gate: only when the whole-box winner is ACHROMATIC
+    (sat<=0.06) — a natural extension of the existing achromatic guard — so
+    chromatic winners (all the Yoshi variants) are never touched. Re-score the
+    near-top candidates each with its OWN per-template gain and take the best."""
+    st = cam._ensure_loaded()
+    g = st["groups"]["characters"]
+    idmap = {rid: i for i, rid in enumerate(g["ids"])}
+    wi = idmap.get(res.get("id"))
+    if wi is None or float(g["sat"][wi]) > 0.06:
+        return res
+    top = res.get("topk") or res.get("top3") or []
+    if len(top) < 2:
+        return res
+    s0 = float(top[0][1])
+    cand = [rid for rid, v in top if s0 - float(v) <= margin and rid in idmap]
+    if len(cand) < 2:
+        return res
     x, y, w, h = box
-    best = None
-    for dy in (-2, -1, 0, 1, 2):
-        for dx in (-2, -1, 0, 1, 2):
-            r = cam.identify_crop_search(bgr, (x + dx, y + dy, w, h), group,
-                                         subset_ids=subset_ids, search=3)
-            if best is None or float(r.get("score", 0)) > float(best.get("score", 0)):
-                best = r
-    return best
+    tw, th = int(round(w)), int(round(h))
+    dx, dy = int(res.get("dx", 0)), int(res.get("dy", 0))
+    qx, qy = int(round(x)) + dx, int(round(y)) + dy
+    q0 = work[qy:qy + th, qx:qx + tw]
+    if q0.shape[:2] != (th, tw):
+        return res
+    rgbs, m3s, msums = cam._sized_group("characters", tw, th)
+    q0 = cv2.cvtColor(q0, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+    qm = float(q0.mean())
+    scored = []
+    for rid in cand:
+        i = idmap[rid]
+        rm = float((rgbs[i] * m3s[i]).sum() / (m3s[i].sum() + 1e-6))
+        gain = float(np.clip(rm / qm, 0.6, 1.8)) if qm > 1e-4 else 1.0
+        q = np.clip(q0 * gain, 0.0, 1.0)
+        d = np.abs(rgbs[i] - q).sum(2) * m3s[i][:, :, 0]
+        scored.append((1.0 - float(d.sum()) / (float(msums[i]) / 3.0 + 1e-6), rid))
+    scored.sort(reverse=True)
+    winner = scored[0][1]
+    if winner == res.get("id"):
+        return res
+    out = cam.identify_crop_search(work, box, "characters", subset_ids=[winner], search=1)
+    out["char_gain_rerank"] = True
+    return out
+
+
+def _tire_disambiguate(work, box, res, *, margin=0.03, diag_pct=60, min_diag=8):
+    """Break razor-thin tire lookalike ties on the discriminative HUB.
+
+    The masked-RGB score is dominated by the dark tire body that Monster / Slim /
+    Ancient / Triforce all share, so the small but decisive hub (Monster dark-
+    hollow, Slim red star, Ancient bronze, Triforce gold) is a tiny pixel
+    fraction and the top-2 land within ~0.005 — flipping per scenario. When the
+    top tire candidates tie (top1-topN <= margin), re-score just those on their
+    DISAGREEMENT pixels (where the candidate templates differ most, the same
+    diagnostic-mask idea the character families use) and let the hub decide.
+    Measured on the 12 scenarios: fixes Monster and Triforce misreads, touches no
+    other wheel (fires only on a genuine near-tie). Scoped to the wheel field;
+    identity_matcher's core is untouched."""
+    top = res.get("topk") or res.get("top3") or []
+    if len(top) < 2:
+        return res
+    s0 = float(top[0][1])
+    tie = [rid for rid, v in top if s0 - float(v) <= margin]
+    if len(tie) < 2:
+        return res
+    st = cam._ensure_loaded()
+    g = st["groups"]["tires"]
+    idmap = {rid: i for i, rid in enumerate(g["ids"])}
+    ci = [idmap[r] for r in tie if r in idmap]
+    if len(ci) < 2:
+        return res
+    x, y, w, h = box
+    tw, th = int(round(w)), int(round(h))
+    dx, dy = int(res.get("dx", 0)), int(res.get("dy", 0))
+    qx, qy = int(round(x)) + dx, int(round(y)) + dy
+    q = work[qy:qy + th, qx:qx + tw]
+    if q.shape[:2] != (th, tw):
+        return res
+    rgbs, m3s, _ = cam._sized_group("tires", tw, th)
+    q = cv2.cvtColor(q, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+    tm = rgbs[ci]                 # k,H,W,3
+    mk = m3s[ci][:, :, :, 0]      # k,H,W
+    shared = mk.mean(0) >= 0.8
+    var = tm.std(0).sum(2)        # per-pixel candidate disagreement
+    if shared.sum() >= min_diag:
+        thr = np.percentile(var[shared], diag_pct)
+        diag = shared & (var > thr)
+        if diag.sum() < min_diag:
+            diag = shared
+    else:
+        diag = shared
+    dm = diag.astype(np.float32)
+    dsum = float(dm.sum()) * 3.0
+    if dsum < 1e-3:
+        return res
+    scored = sorted(((1.0 - float((np.abs(tm[k] - q).sum(2) * dm).sum()) / (dsum + 1e-6), tie[k])
+                     for k in range(len(ci))), reverse=True)
+    winner = scored[0][1]
+    if winner == res.get("id"):
+        return res
+    # re-run identify_crop restricted to the hub-winner so the returned score /
+    # variant logic stays consistent with the normal path
+    out = cam.identify_crop_search(work, box, "tires", subset_ids=[winner], search=1)
+    out["tire_hub_tiebreak"] = True
+    return out
 
 
 def _anchor_delta(race_key: str) -> float:
@@ -127,13 +220,32 @@ class IdentityReader:
     _CARD_HEADER = {3: 78, 7: 59}
     _CARD_HEIGHT = {3: 227, 7: 298}
 
+    # Per-(lap x physical-slot x field) Y calibration (px, added to the nominal
+    # deploy slot Y). The capture card renders the top and bottom result cards on
+    # slightly different sub-pixel grids, and the 7-lap (Baby Park) card has a
+    # taller header, so the DB deploy offsets land a few px off per slot. These
+    # optima were measured on the 12 scenario fixtures; baking them (and then
+    # trusting the box, see below) lifted player identity 41->45/48 with the
+    # times test and reference video unchanged. The physical slot is read from
+    # the lap-1 circle y (midpoint 3lap 320, 7lap 258): top above it, bottom
+    # below. Flags carry no nudge (they don't shift with lap mode).
+    _SLOT_Y_CAL = {
+        (3, "top"):    {"character": 0.5, "kart": 0.0, "wheel": 0.0, "glider": 1.0},
+        (3, "bottom"): {"character": 2.5, "kart": 2.0, "wheel": 2.0, "glider": 3.0},
+        (7, "top"):    {"character": -2.5, "kart": -1.0, "wheel": -1.0, "glider": 0.0},
+        (7, "bottom"): {"character": -3.5, "kart": -3.0, "wheel": -3.0, "glider": -2.0},
+    }
+    _SLOT_MID = {3: 320, 7: 258}
+
     # Flag box: hand-corrected to 54x36 at offset (388,15) from the timetrail
     # top-left (was 55x38 @ (388,14) in the DB); flags don't shift with lap mode.
-    # A per-field Y nudge was tried on top of the deploy offsets but REGRESSED
-    # matching: identify_crop_search already searches +-3px internally, so a
-    # sub-3px box shift just moves that window and flips lookalikes; the residual
-    # lookalikes (King Boo/Metal Mario, Monster/Slim) are a matcher-decision
-    # problem, not a placement one.
+    # (Historic note: an earlier Y nudge regressed matching because it was applied
+    # ON TOP of the +-2px robust offset-grid + +-3px internal search, so a sub-3px
+    # shift only moved that window and flipped near-ties. It works now because the
+    # grid is dropped and the internal search cut to +-1px — see _read_card — so
+    # the matcher trusts the calibrated box. The residual King Boo/Metal Mario and
+    # Monster/Slim/Ancient lookalikes are handled by _char_achromatic_rerank and
+    # _tire_disambiguate.)
     _FLAG_BOX = (388.0, 15.0, 54.0, 36.0)
 
     def __init__(self, easyocr_reader=None):
@@ -215,6 +327,15 @@ class IdentityReader:
         fb = self._FLAG_BOX
         slots = dict(slots)
         slots["flag"] = (fb[0] / dw * cw, fb[1] / dh * ch, fb[2] / dw * cw, fb[3] / dh * ch)
+        # per-(lap x slot x field) Y calibration: read the physical slot from the
+        # lap-1 circle y (y1 = circle_y - header) and nudge each field's box.
+        lap = 3 if laps == "3laps" else 7
+        circle_y = y1 + self._CARD_HEADER[lap]
+        pslot = "top" if circle_y < self._SLOT_MID[lap] else "bottom"
+        cal = self._SLOT_Y_CAL[(lap, pslot)]
+        for k, dyk in cal.items():
+            bx = slots[k]
+            slots[k] = (bx[0], bx[1] + dyk * reg["sy"], bx[2], bx[3])
         if os.environ.get("LT_GRID_DEBUG"):
             _GRID_DEBUG.append({"owner": owner, "cardBox": (int(x1), int(y1), int(x2), int(y2)),
                 "slots": {k: (int(ox + slots[k][0]), int(oy + slots[k][1]),
@@ -233,10 +354,15 @@ class IdentityReader:
         raw_name = self._read_name_strip(bgr, card_box)
         out["name"] = raw_name
         # character first: it conditions the body/glider color variants.
-        # robust offset-grid: character has the most lookalikes and drives the
-        # variant resolution, so it must survive the registration residual
+        # The box is now Y-calibrated, so trust it: a plain +-1px internal search
+        # instead of the +-2px start-offset grid. The grid maximised score over
+        # 25 offsets, which on razor-thin lookalikes (Monster/Slim/Ancient,
+        # King Boo/Metal Mario) found the offset where the WRONG candidate peaked
+        # and flipped the read; on the calibrated box that costs 4 cards.
         cx, cy, cw2, ch2 = slots["character"]
-        char = _identify_slot_robust(work, (ox + cx, oy + cy, cw2, ch2), "characters")
+        cbox = (ox + cx, oy + cy, cw2, ch2)
+        char = cam.identify_crop_search(work, cbox, "characters", search=1, topk=8)
+        char = _char_achromatic_rerank(work, cbox, char)
         if owner == "player" and name_override:
             hit = self._name_strip_override(raw_name)
             if hit and hit[0] != char.get("id"):
@@ -247,10 +373,10 @@ class IdentityReader:
         for kind, group in (("kart", "bodies"), ("wheel", "tires"), ("glider", "gliders")):
             sx_, sy_, sw_, sh_ = slots[kind]
             subset = cam.parts_subset_for_character(char_id, group) if char_id else None
-            # same robust offset-grid as character: the registration residual
-            # otherwise drops the true part from the (0,0) first-round ranking
-            # (Roller lost to gold_wheels on a solo card the same way Toad lost)
-            r = _identify_slot_robust(work, (ox + sx_, oy + sy_, sw_, sh_), group, subset_ids=subset)
+            wbox = (ox + sx_, oy + sy_, sw_, sh_)
+            r = cam.identify_crop_search(work, wbox, group, subset_ids=subset, search=1, topk=8)
+            if kind == "wheel":
+                r = _tire_disambiguate(work, wbox, r)
             out[kind] = _slim(r)
         fx, fy, fw, fh = slots["flag"]
         # no-nationality guard: a profile without a flag leaves the slot as
