@@ -362,7 +362,11 @@
                font-size: 21px; font-style: italic; }
   .liverow { display: grid; grid-template-columns: minmax(300px, 520px) 1fr; gap: 16px; margin-top: 12px; }
   @media (max-width: 820px) { .liverow { grid-template-columns: 1fr; } }
-  .liverow img { width: 100%; border-radius: 10px; border: 1px solid var(--border); background: #000;
+  /* DIRECT child only: the black letterbox is for the preview image. Without the
+     child combinator this also matched the nested ticker icon <img>s, painting a
+     black box behind their transparent alpha (the .ticker .em img rule resets
+     size but not background). */
+  .liverow > img { width: 100%; border-radius: 10px; border: 1px solid var(--border); background: #000;
                  aspect-ratio: 16/9; object-fit: contain; box-shadow: var(--shadow-1); }
   .ticker { max-height: 288px; overflow-y: auto; font-size: 13px; }
   .ticker div { padding: 3.5px 0; border-bottom: 1px solid var(--grid); display: flex; gap: 10px;
