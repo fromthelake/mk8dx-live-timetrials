@@ -72,3 +72,10 @@ Offline over a recorded video:
 Runs the 12-cell scenario regression (all result-screen layouts: 3/7 laps ×
 win/lose/solo × new-ghost offset) through the real OCR pipeline against frozen
 fixtures. Expect `12/12 cells pass`.
+
+## Reference docs
+
+- [`docs/IDENTITY_MATCHING.md`](docs/IDENTITY_MATCHING.md) — the identity
+  (loadout) matcher: grid geometry (scenarios → card box → slots, scale),
+  the masked-RGB core matcher, per-category discriminators, the self-audit
+  proof, and the validation gate.
