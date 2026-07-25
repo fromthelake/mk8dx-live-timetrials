@@ -579,7 +579,7 @@ const STR = {
       coins: (a, b) => `Coins ${a} <span class="arw">→</span> <b class="g">${b}</b>`,
       mush: n => `Mushroom used <span class="dim">·</span> <b>${n}</b> left`,
       lastMush: () => `<b>Last</b> mushroom used <span class="dim">(ring exit)</span>`,
-      finishWait: () => `Result screen — <b>keep it up</b>, reading your times…`,
+      finishWait: () => `<b>Keep the results screen</b> — reading the times…`,
       beaten: () => `Ghost <b class="win">beaten</b>`,
       lost: () => `<b class="bad">Lost</b> to ghost`,
       record: () => `<b class="g">NEW RECORD</b>`,
@@ -1389,9 +1389,9 @@ const tickerRow = i => {
   }
   // result-screen detection: re-render the server's "finish" line as WAIT guidance
   // (the finish event fires exactly when the read starts — the right moment to ask
-  // the user to keep the result screen up). ⏳ hourglass reinforces "reading…".
+  // the user to keep the result screen up). ✋ raised hand reads clearly as "hold".
   if (/^FINISH/.test(m))
-    return { cls: "tk-finish", icon: "⏳", text: L.finishWait() };
+    return { cls: "tk-finish", icon: "✋", text: L.finishWait() };
   if (/BEATEN/.test(m))
     return { cls: "tk-win", icon: "🏅", text: L.beaten() };
   if (/Lost vs ghost/.test(m))
