@@ -152,6 +152,15 @@ class RunStore:
         with self._lock:
             self._live_state = state
 
+    def live_snapshot(self) -> dict:
+        """Just the small, fast-changing live bits (ticker/phase/chips/record).
+        The dashboard polls this ~4-5x/s so text tracks the preview image; it
+        must stay a couple KB (no runs history). Same objects snapshot() builds."""
+        with self._lock:
+            state = dict(self._live_state)
+        return {"live": self.live, "liveState": state,
+                "record": dict(self.record) if self.live else None}
+
     def _archived(self) -> set:
         try:
             return set(json.loads((self.runs_dir / "archived.json").read_text(encoding="utf-8")))
@@ -266,6 +275,10 @@ def make_handler(store: RunStore):
                 self._send(200, (DASH / "index.html").read_bytes(), "text/html; charset=utf-8")
             elif path == "/api/runs":
                 self._send(200, json.dumps(store.snapshot()).encode("utf-8"), "application/json")
+            elif path == "/api/live":
+                # tiny, fast-polled companion to /api/runs (a couple KB): only
+                # the live ticker/phase/chips/record so text tracks the preview.
+                self._send(200, json.dumps(store.live_snapshot()).encode("utf-8"), "application/json")
             elif path == "/api/meta":
                 self._send(200, json.dumps(store.meta()).encode("utf-8"), "application/json")
             elif path.startswith("/assets/") or path.startswith("/runs/") or path.startswith("/static/"):

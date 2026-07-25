@@ -1390,6 +1390,28 @@ function pollPreview() {
 setInterval(pollPreview, 80);  // ~12 fps when visible; skipped when hidden
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pollPreview(); });
 
+// Fast live-text poller: /api/runs is 26 KB and stays on the 1.5s load() path
+// (run cards + lap table + chart), but the live ticker/phase/chips/mushrooms-left
+// live inside that payload too and lagged the near-real-time preview by up to
+// 1.5s. This hits the tiny /api/live companion (~a couple KB) ~4-5x/s and updates
+// ONLY the live panel in place via updateLive() — no render() (that's the heavy
+// history rebuild). setHTML's dirty-check means unchanged content is a no-op, so
+// the ticker never scroll-resets when nothing new arrived. Idles cheaply when not
+// live or when the tab is hidden (a flag check, no network); live goes true/false
+// via the 1.5s load() cadence.
+let _liveBusy = false;
+async function pollLive() {
+  if (document.hidden || !DATA.live || _liveBusy) return;
+  _liveBusy = true;
+  try {
+    const j = await (await fetch("api/live", { cache: "no-store" })).json();
+    DATA.live = j.live; DATA.liveState = j.liveState; DATA.record = j.record;
+    updateLive();  // live panel only, in place; NO render()
+  } catch (e) { /* transient; next tick retries */ }
+  finally { _liveBusy = false; }
+}
+setInterval(pollLive, 220);  // ~4-5 fps, tracks the preview; skipped when hidden/not-live
+
 window.addEventListener("resize", () => { const r = selectedRun(); if (r) wireTimeline(r); });
 load();
 </script>
