@@ -99,6 +99,14 @@ class Narrator:
         for key, label in (("track", "Track"), ("cc", "CC class"), ("mode", "Mode")):
             if key == "track" and not track_sure:
                 continue
+            # Only surface CC on the solo/ghost SETUP screen -- i.e. once the mode
+            # (solo/ghost) row is detected. The cup/track picker, the vehicle-
+            # select (kart/tire/glider) screen and menu transitions all have no
+            # mode, so gating on it keeps a stray "CC class detected" (incl. a
+            # transient badge mis-read as the other class) off those screens; the
+            # solo/ghost screen reads cc+mode together, so it still shows there.
+            if key == "cc" and not now.get("mode"):
+                continue
             if now[key] and now[key] != self._announced.get(key):
                 self.note(ms, f"{label} detected: {now[key]}")
                 self._announced[key] = now[key]
