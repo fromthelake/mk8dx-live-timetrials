@@ -184,8 +184,17 @@ class Analyzer:
         # the 200cc banner (red) mis-matches on transition frames (measured on
         # the Baby Park menus), so it would flip a 150 run to 200.
         cc = self._confirm_screen_cc(frame)
+        # Debounce cc before committing it. A single transition frame (a menu
+        # fade / near-black just before a cup-screen context reset) can mis-read
+        # the badge+banner as the OTHER class and flip a stable 150 to 200,
+        # firing a spurious "CC class detected: 200" on a 150cc setup. Require the
+        # same class to hold ~300ms; None gaps (uncertain frames) don't reset the
+        # timer (they're skipped), only a genuinely different class does, so a
+        # brief transient never commits and a real L/R toggle still lands fast.
         if cc is not None:
-            self.ctx["cc"] = cc
+            stable_cc = self._debounced_ms("cc_confirm", cc, ms, hold=300)
+            if stable_cc is not None:
+                self.ctx["cc"] = stable_cc
         # track + mode gate: banner-only, so the ghost menu (no cc badge) ALSO
         # reads the track. The banner is on both the cc screen and the ghost
         # menu; the OCR quality race guards against transition-frame garbage.
