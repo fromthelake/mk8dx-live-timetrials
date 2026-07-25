@@ -439,16 +439,22 @@ class Analyzer:
             self.hud_lost_since = None
         else:
             self.hud_lost_since = self.hud_lost_since or ms
-            # No-banner budget widened 3s -> 6s: a live race can lose all HUD
-            # anchors (coins/lap/ring) for a few seconds through a tunnel / dark
-            # or reflective section (seen on 3DS Rosalina's Ice World, which
-            # aborted a normal run right at the old 3s threshold). A genuine
-            # quit-to-menu still aborts, just 3s later; a brief mid-race gap no
-            # longer kills a live run.
             budget = 25000 if have_record else (10000 if have_banner else 6000)
             if ms - self.hud_lost_since > budget:
-                self._close_run(aborted=True,
-                                reason="result_skipped" if have_banner else "hud_lost", ms=ms)
+                if have_banner:
+                    # A finish banner WAS seen -> the result screen is up but its
+                    # gate didn't fire; close honestly as "result screen missed".
+                    self._close_run(aborted=True, reason="result_skipped", ms=ms)
+                elif (m.match(frame, T + "menu_banner_cup_select", 0.8)
+                      or (m.match(frame, T + "menu_button_l")
+                          and m.match(frame, T + "menu_button_r"))):
+                    # No finish seen: only abort a LIVE race when a menu / cup
+                    # screen is actually on screen -- positive proof the player
+                    # quit. A mere HUD-anchor dropout (tunnel / dark / reflective
+                    # section, e.g. 3DS Rosalina's Ice World) must NOT abort; the
+                    # run stays alive and keeps reading until it really finishes
+                    # or the player genuinely backs out to a menu.
+                    self._close_run(aborted=True, reason="hud_lost", ms=ms)
                 self.state = "MENU"
                 return
         # menu-gate abort: cup screen, or a DEBOUNCED confirm screen at a
