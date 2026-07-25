@@ -527,18 +527,21 @@ def main():
                 if full is not None:
                     rec.write(full)  # full-res clip; drops fill dropped frames
                     tick += 1
-                    if tick % 2 == 0:  # ~15fps: preview + pre-roll buffer
-                        # full-frame JPEG is ONLY needed to seed the pre-roll ring,
-                        # which is unused while recording -> skip that encode during
-                        # a race (it was produced and discarded every ~66ms).
+                    # preview at the full 30fps media clock for a smooth live view;
+                    # the 640x360 resize + small JPEG encode is cheap (~1-2ms), so it
+                    # runs every frame (was gated to ~15fps only to save encode).
+                    small = cv2.resize(full, (640, 360))
+                    ok, jpg = cv2.imencode(".jpg", small, [int(cv2.IMWRITE_JPEG_QUALITY), 72])
+                    if ok:
+                        store.set_preview(jpg.tobytes())
+                    if tick % 2 == 0:  # ~15fps: pre-roll ring (15s @ maxlen 225)
+                        # full-frame JPEG ONLY seeds the pre-roll ring, which is
+                        # unused while recording -> skip that encode during a race
+                        # (it was produced and discarded every ~66ms).
                         if not rec.active:
                             ok, jpg = cv2.imencode(".jpg", full, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
                             if ok:
                                 preroll.append(jpg.tobytes())
-                        small = cv2.resize(full, (640, 360))
-                        ok, jpg = cv2.imencode(".jpg", small, [int(cv2.IMWRITE_JPEG_QUALITY), 72])
-                        if ok:
-                            store.set_preview(jpg.tobytes())
             dt = t_next - time.monotonic()
             if dt > 0:
                 time.sleep(dt)

@@ -1387,7 +1387,7 @@ function pollPreview() {
   next.onerror = () => { _prevBusy = false; };
   next.src = "api/preview.jpg?t=" + Date.now();
 }
-setInterval(pollPreview, 80);  // ~12 fps when visible; skipped when hidden
+setInterval(pollPreview, 33);  // ~30 fps when visible (matches the server's 30fps preview clock); skipped when hidden
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pollPreview(); });
 
 // Fast live-text poller: /api/runs is 26 KB and stays on the 1.5s load() path
