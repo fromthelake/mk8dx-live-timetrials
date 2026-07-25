@@ -74,14 +74,16 @@ def build_meta(root: Path) -> dict:
         "mushroom": icons.get("item.mushroom"),
         "tripleMushrooms": icons.get("item.triple_mushrooms"),
         # Course-specific coin replacements (gameplay knowledge; the DB provides
-        # the icons). NB: item_icon.003_bell is MISLABELED in the DB -- the actual
-        # image (003_bell.png) is the YOSHI coin, so it belongs to Yoshi's Island,
-        # NOT Animal Crossing. MK8DX also replaces coins on Animal Crossing (Bells)
-        # and Urchin Underpass (Splatoon cash), but the clean assets don't ship
-        # those two icons yet, so only Hyrule + Yoshi's Island are mapped here.
+        # the icons). The physical filenames/ids are historical and do NOT match
+        # the real icon (001_shine.png is the Animal Crossing Bell, 003_bell.png is
+        # the Yoshi coin) -- the DB metadata is now corrected but the ids are kept
+        # as stable keys. MK8DX replaces coins on 3 RACE courses (Hyrule=Rupee,
+        # Animal Crossing=Bell, Yoshi's Island=Yoshi coin); Urchin Underpass
+        # (Splatoon cash) is a BATTLE course and is ignored.
         "coinByTrack": {
-            "track.hyrule_circuit": currency.get("item_icon.002_rupee"),
-            "track.yoshis_island": currency.get("item_icon.003_bell"),
+            "track.hyrule_circuit": currency.get("item_icon.002_rupee"),   # Rupee
+            "track.animal_crossing": currency.get("item_icon.001_shine"),  # Bell (star-coin; DB id kept)
+            "track.yoshis_island": currency.get("item_icon.003_bell"),     # Yoshi coin (DB id kept)
         },
     }
     # world records + Nintendo staff times per track+mode (splits included

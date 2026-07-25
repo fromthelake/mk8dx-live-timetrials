@@ -44826,14 +44826,14 @@
       {
         "id": "item_icon.001_shine",
         "index": 1,
-        "slug": "shine",
-        "itemId": "item.shine",
+        "slug": "bell",
+        "itemId": "item.coin",
         "quantity": 1,
-        "variantRole": "battle_object",
+        "variantRole": "course_currency_replacement",
         "names": {
-          "en-US": "Shine",
-          "en-GB": "Shine",
-          "nl-NL": "Shine"
+          "en-US": "Bell",
+          "en-GB": "Bell",
+          "nl-NL": "Bel"
         },
         "asset": {
           "assetId": "asset.item_icon.shine",
@@ -44849,7 +44849,7 @@
           192,
           192
         ],
-        "translationNote": null
+        "translationNote": "Course-specific currency replacement that relates to Coin: the Animal Crossing Bell (the <100-bells design renders as a coin with a star). Physical filename/id (001_shine) kept as a stable key."
       },
       {
         "id": "item_icon.002_rupee",
@@ -44882,14 +44882,14 @@
       {
         "id": "item_icon.003_bell",
         "index": 3,
-        "slug": "bell",
+        "slug": "yoshi_coin",
         "itemId": "item.coin",
         "quantity": 1,
         "variantRole": "course_currency_replacement",
         "names": {
-          "en-US": "Bell",
-          "en-GB": "Bell",
-          "nl-NL": "Bel"
+          "en-US": "Yoshi Coin",
+          "en-GB": "Yoshi Coin",
+          "nl-NL": "Yoshi-munt"
         },
         "asset": {
           "assetId": "asset.item_icon.bell",
@@ -44905,7 +44905,7 @@
           191,
           192
         ],
-        "translationNote": "Course-specific currency replacement that relates to Coin."
+        "translationNote": "Course-specific currency replacement that relates to Coin: the Yoshi's Island Yoshi coin (a coin bearing a Yoshi). Physical filename/id (003_bell) kept as a stable key."
       },
       {
         "id": "item_icon.004_banana",
