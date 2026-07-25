@@ -369,6 +369,7 @@
                 align-items: baseline; }
   .ticker .tt { color: var(--ink-muted); font-variant-numeric: tabular-nums; min-width: 52px; flex: none; }
   .ticker .em { flex: none; width: 20px; text-align: center; }
+  .ticker .em img { height: 15px; width: auto; vertical-align: -3px; }
   .ticker .waiting { color: var(--ink-muted); border-bottom: 0; font-style: italic; }
   .tickempty { display: flex; flex-direction: column; gap: 7px; justify-content: center;
                height: 100%; min-height: 180px; color: var(--ink-muted); font-size: 13px; }
@@ -1280,7 +1281,7 @@ const tickerEmoji = msg => {
   if (/ABORTED/.test(msg)) return "⚠️";
   if (/^Track detected/.test(msg)) return "📍";
   if (/^CC class/.test(msg)) return "🎚️";
-  if (/^Mode/.test(msg)) return "👻";
+  if (/^Mode/.test(msg)) return `<img src="${BOO}" alt="ghost">`;
   if (/Countdown/.test(msg)) return "⏱️";
   if (/Cup screen/.test(msg)) return "🔄";
   return "·";
