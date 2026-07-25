@@ -153,6 +153,82 @@ def _tire_disambiguate(work, box, res, *, margin=0.03, diag_pct=60, min_diag=8):
     return out
 
 
+def _tire_button_rescue(work, box, res, *, bright_min=0.42, warm_min=0.17, flip=0.02):
+    """Recover the Button tyre (Knopen: a bright TAN wooden disc with a red X
+    thread) that the pooled masked-RGB matcher buries at ~rank 11 behind the dark
+    tyres it shares a slot silhouette with (Slim/Monster/Ancient/Triforce).
+
+    Button's icon mask is small and bright; identify_crop normalises the query to
+    the WHOLE-pool mean brightness, which under-brightens Button's warm tan disc
+    and lets the darker, larger-masked tyres win on |dRGB| ROBUSTLY at every
+    offset — so Button never reaches the near-tie window _tire_disambiguate
+    re-scores (self-audit: Klassiek 0.876 vs Knopen 0.836, Button rank 11).
+
+    _tire_disambiguate cannot help (Button is not in its tie set), so this mirrors
+    _flag_white_rerank's full-pool recovery instead of a near-tie re-score. Two
+    decisive gates keep it razor-narrow:
+      1. the QUERY crop must carry Button's bright+warm signature over Button's
+         own mask region (mean brightness >= bright_min AND R-B >= warm_min) — a
+         signature EVERY dark confusable fails (their brightness sits 0.24-0.38 vs
+         Button's 0.44-0.46); only the genuinely bright Sponge/Cushion also pass;
+      2. re-score the FULL tyre pool with each template's OWN gain (the King-Boo
+         recovery mechanism, _char_achromatic_rerank) and flip to Button ONLY when
+         Button is the own-gain #1 by >= flip over the whole-box winner.
+    Own-gain never ranks Button #1 for any non-Button query (incl. Sponge/Cushion,
+    which own-gain-win themselves), so gate 2 makes a wrong flip-to-Button
+    impossible. Measured on the realistic self-audit (22 tyres x 9 jitters x 2
+    washes): recovers Button at production alignment, ZERO correct reads flipped.
+    Scoped to the wheel field; identity_matcher's core is untouched."""
+    if res.get("id") == "tire.button":
+        return res
+    st = cam._ensure_loaded()
+    g = st["groups"]["tires"]
+    idmap = {rid: i for i, rid in enumerate(g["ids"])}
+    bi = idmap.get("tire.button")
+    if bi is None:
+        return res
+    x, y, w, h = box
+    tw, th = int(round(w)), int(round(h))
+    dx, dy = int(res.get("dx", 0)), int(res.get("dy", 0))
+    qx, qy = int(round(x)) + dx, int(round(y)) + dy
+    q = work[qy:qy + th, qx:qx + tw]
+    if q.shape[:2] != (th, tw):
+        return res
+    rgbs, m3s, msums = cam._sized_group("tires", tw, th)
+    q = cv2.cvtColor(q, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+    # gate 1: Button's bright+warm signature over Button's own mask region
+    bmask = m3s[bi][:, :, 0]
+    bsum = float(bmask.sum())
+    if bsum < 1.0:
+        return res
+    r = float((q[:, :, 0] * bmask).sum() / bsum)
+    gg = float((q[:, :, 1] * bmask).sum() / bsum)
+    b = float((q[:, :, 2] * bmask).sum() / bsum)
+    if (r + gg + b) / 3.0 < bright_min or (r - b) < warm_min:
+        return res
+    # gate 2: own-gain full-pool re-score; flip only when Button is #1 decisively
+    qm = float(q.mean())
+    if qm <= 1e-4:
+        return res
+
+    def _owngain(i):
+        rm = float((rgbs[i] * m3s[i]).sum() / (msums[i] + 1e-6))
+        gain = float(np.clip(rm / qm, 0.6, 1.8))
+        qg = np.clip(q * gain, 0.0, 1.0)
+        d = float((np.abs(rgbs[i] - qg).sum(2) * m3s[i][:, :, 0]).sum())
+        return 1.0 - d / (msums[i] / 3.0 + 1e-6)
+
+    scored = sorted(((_owngain(i), rid) for i, rid in enumerate(g["ids"])), reverse=True)
+    if scored[0][1] != "tire.button":
+        return res
+    base_i = idmap.get(res.get("id"))
+    if base_i is not None and scored[0][0] - _owngain(base_i) < flip:
+        return res
+    out = cam.identify_crop_search(work, box, "tires", subset_ids=["tire.button"], search=1)
+    out["tire_button_rescue"] = True
+    return out
+
+
 _FLAG_GRID = (4, 6)  # rows x cols of the coarse colour-position grid
 
 
@@ -507,6 +583,7 @@ class IdentityReader:
             r = cam.identify_crop_search(work, wbox, group, subset_ids=subset, search=1, topk=8)
             if kind == "wheel":
                 r = _tire_disambiguate(work, wbox, r)
+                r = _tire_button_rescue(work, wbox, r)
             out[kind] = _slim(r)
         fx, fy, fw, fh = slots["flag"]
         # The flag is read from the PRISTINE frame, never the ghost's

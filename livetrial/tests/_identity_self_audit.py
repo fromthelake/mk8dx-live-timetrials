@@ -165,6 +165,7 @@ def _identify(frame, box, group, disc):
         res = I._char_achromatic_rerank(frame, box, res)
     elif disc == "tire":
         res = I._tire_disambiguate(frame, box, res)
+        res = I._tire_button_rescue(frame, box, res)
     return res
 
 
