@@ -78,6 +78,7 @@ class Narrator:
         self._ctx = {}
         self._announced = {}   # survives cup-screen context resets: a value
         self._ev_seen = {}     # re-detected after a reset is NOT news
+        self._reading_for = None  # run we've already announced "reading result" for
 
     def note(self, ms: int, msg: str):
         self.items.appendleft({"t": ms, "msg": msg})
@@ -113,6 +114,19 @@ class Narrator:
         if self._ctx.get("track") and not any(now.values()):
             self.note(ms, "Cup screen — context reset")
         self._ctx = now
+        # The finish event closes its run in the SAME frame it's appended, so the
+        # per-frame event scan below never gets to narrate it. Emit the result-
+        # screen "keep the results screen up, reading" guidance here instead —
+        # keyed on the pending (result-reading) phase, which stays active for the
+        # whole read — once per run. The client renders this as the WAIT line.
+        pend = getattr(proc, "pending", None)
+        if pend is not None:
+            rn = (pend.get("run") or {}).get("run")
+            if rn is not None and self._reading_for != rn:
+                self._reading_for = rn
+                self.note(ms, "FINISH — result screen")
+        elif self._reading_for is not None:
+            self._reading_for = None
         run = proc.an.run
         if run is not None:
             seen = self._ev_seen.get(run["run"], 0)
