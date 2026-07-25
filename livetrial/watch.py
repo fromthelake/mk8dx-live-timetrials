@@ -624,8 +624,10 @@ def main():
                     store.record["clips"] = (store.record.get("clips") or [])[-11:] + [done.name]
                     narrator.note(ms, f"Clip saved: {done.name}")
                     # only auto run-clips carry the "_runNN" tag; announce those as a
-                    # fully-recorded run. Manual ad-hoc clips get "Clip saved" only.
-                    if "_run" in done.name and proc.runs:
+                    # fully-recorded run. Manual ad-hoc clips get "Clip saved" only,
+                    # and an ABORTED run (returned to menus, no result) does NOT get
+                    # the "saved — start next/retry" line — it had no times to save.
+                    if "_run" in done.name and proc.runs and not proc.runs[-1].get("aborted"):
                         narrator.note(ms, f"Run {proc.runs[-1]['run']} recorded")
             ctx = proc.an.ctx
             tn = ctx.get("trackName") or {}
