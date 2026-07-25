@@ -472,9 +472,10 @@ def main():
     t0 = time.monotonic()
     narrator = Narrator()
 
+    live_source = Path(f"live:{source_name}").name  # matches RunStore.snapshot()'s disk-derived source
+
     def persist(run):
-        # rewrite the session report so completed runs survive a restart;
-        # RunStore reads reports from disk, so no in-memory push needed
+        # rewrite the session report so completed runs survive a restart
         ms = int((time.monotonic() - t0) * 1000)
         # stamp each run once with a stable wall-clock at close: the report
         # mtime is shared by every run in a session (the whole file is
@@ -487,6 +488,18 @@ def main():
             run["closedAtStr"] = now.strftime("%Y-%m-%d %H:%M")
         write_reports(out, f"live:{source_name}", 0.0, ms, proc.runs)
         if run:
+            # Surface the finished run as a history tile immediately, without
+            # waiting for /api/runs to re-scan the just-written report from disk
+            # (that re-read can lag seconds under live GIL load, so the tile used
+            # to appear "only when the feed stops"). Stamp the same derived
+            # fields snapshot() attaches to disk runs — source / sessionDir / key
+            # — so the in-memory copy and the disk copy dedup to ONE tile by key
+            # (equal capturedAt -> the fuller disk copy, added first, wins the
+            # tie once its re-read lands; until then the live copy bridges).
+            run["source"] = live_source
+            run["sessionDir"] = out.name
+            run["key"] = f"{live_source}|{run['run']}|{run.get('goAtMs')}"
+            store.push_live_run(run)
             narrator.run_closed(run, ms)
 
     proc = RunProcessor(Path(args.db), out, use_easyocr=not args.no_easyocr, on_run=persist)
