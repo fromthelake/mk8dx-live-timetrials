@@ -368,9 +368,37 @@
   .ticker div { padding: 3.5px 0; border-bottom: 1px solid var(--grid); display: flex; gap: 10px;
                 align-items: baseline; }
   .ticker .tt { color: var(--ink-muted); font-variant-numeric: tabular-nums; min-width: 52px; flex: none; }
-  .ticker .em { flex: none; width: 20px; text-align: center; }
-  .ticker .em img { height: 15px; width: auto; vertical-align: -3px; }
+  /* fixed-size icon slot: every icon (emoji OR asset img) occupies the SAME box so
+     rows line up — the wide Boo and the tall coin both fit the same 22x16 cell */
+  .ticker .em { flex: none; width: 22px; height: 16px; display: inline-flex;
+                align-items: center; justify-content: center; font-size: 14px; line-height: 1; }
+  .ticker .em img { max-width: 18px; max-height: 16px; width: auto; height: auto; object-fit: contain; }
   .ticker .waiting { color: var(--ink-muted); border-bottom: 0; font-style: italic; }
+  /* event rows: thin accent bar keyed to event category + one bold key value */
+  .ticker .tk { align-items: center; border-left: 3px solid var(--baseline);
+                padding-left: 8px; border-radius: 2px; }
+  .ticker .tk .msg { color: var(--ink-2); }
+  .ticker .tk b { font-weight: 800; color: var(--ink-1); }
+  .ticker .tk .dim, .ticker .tk .arw { color: var(--ink-muted); font-weight: 400; }
+  .ticker .tk b.g   { color: var(--gold); }
+  .ticker .tk b.win { color: var(--good-text); }
+  .ticker .tk b.bad { color: var(--bad-text); }
+  .ticker .tk b.cc150 { color: var(--cc150); }
+  .ticker .tk b.cc200 { color: var(--cc200); }
+  .tk-go     { border-left-color: var(--state-racing) !important; }
+  .tk-count  { border-left-color: var(--state-armed) !important; }
+  .tk-lap    { border-left-color: var(--player) !important; }
+  .tk-coin   { border-left-color: var(--gold) !important; }
+  .tk-mush   { border-left-color: var(--ghost) !important; }
+  .tk-finish { border-left-color: var(--state-reading) !important; }
+  .tk-win    { border-left-color: var(--good-text) !important; }
+  .tk-lost   { border-left-color: var(--bad-text) !important; }
+  .tk-track  { border-left-color: var(--player) !important; }
+  .tk-cc150  { border-left-color: var(--cc150) !important; }
+  .tk-cc200  { border-left-color: var(--cc200) !important; }
+  .tk-mode   { border-left-color: var(--ghost) !important; }
+  .tk-rec    { border-left-color: var(--gold) !important;
+               background: linear-gradient(90deg, color-mix(in srgb, var(--gold) 20%, transparent), transparent); }
   .tickempty { display: flex; flex-direction: column; gap: 7px; justify-content: center;
                height: 100%; min-height: 180px; color: var(--ink-muted); font-size: 13px; }
   .tickempty .step { display: flex; gap: 9px; align-items: center; }
@@ -1270,21 +1298,72 @@ function phaseClass(s) {
   if (s.state === "ARMED") return "armed";
   return "";
 }
-const tickerEmoji = msg => {
-  if (/^GO!/.test(msg)) return "🚦";
-  if (/^Lap\b/.test(msg)) return "🏁";
-  if (/^Coins\b/.test(msg)) return "🪙";
-  if (/[Mm]ushroom/.test(msg)) return "🍄";
-  if (/^FINISH|finished/.test(msg)) return "🏁";
-  if (/BEATEN/.test(msg)) return "🏅";
-  if (/RECORD/.test(msg)) return "🏆";
-  if (/ABORTED/.test(msg)) return "⚠️";
-  if (/^Track detected/.test(msg)) return "📍";
-  if (/^CC class/.test(msg)) return "🎚️";
-  if (/^Mode/.test(msg)) return `<img src="${BOO}" alt="ghost">`;
-  if (/Countdown/.test(msg)) return "⏱️";
-  if (/Cup screen/.test(msg)) return "🔄";
-  return "·";
+// Rich per-row renderer for the live event ticker. Each server msg is a plain
+// string (built by watch.py::_describe); we parse it and return {cls, icon, text}
+// where cls = accent category, icon = the fixed-slot icon (asset <img> or emoji),
+// text = the prettified message with ONE bold/coloured key value. Output is a pure
+// function of (msg, META, live ctx) so identical state yields identical HTML and
+// the setHTML dirty-check keeps the feed from thrashing on every poll.
+const tickerRow = i => {
+  const m = i.msg || "";
+  const it = (META && META.items) || {};
+  const ctxTrack = ((DATA.liveState || {}).ctx || {}).track;
+  const img = (url, alt) => `<img src="${url}" alt="${alt || ""}">`;
+  let x;
+  if (/^GO!/.test(m))
+    return { cls: "tk-go", icon: "🚦", text: `<b class="win">GO!</b> <span class="dim">race started</span>` };
+  if (/^Countdown/.test(m))
+    return { cls: "tk-count", icon: "⏱️", text: `Countdown <span class="dim">— race starting</span>` };
+  if (x = m.match(/^Lap\s+(\d+)/))
+    return { cls: "tk-lap", icon: "🏁", text: `Lap <b>${esc(x[1])}</b>` };
+  if (x = m.match(/^Coins\s+(\d+)\s*→\s*(\d+)/)) {
+    // correct currency for the current track: rupee on Hyrule, bell on Animal
+    // Crossing, else the plain coin — mirrors the per-run coin icon logic
+    const url = A((it.coinByTrack || {})[ctxTrack] || it.coin);
+    return { cls: "tk-coin", icon: url ? img(url, "coins") : "🪙",
+             text: `Coins ${esc(x[1])} <span class="arw">→</span> <b class="g">${esc(x[2])}</b>` };
+  }
+  if (x = m.match(/Mushroom used \((\d+) left\)/)) {
+    const url = A(it.mushroom);
+    return { cls: "tk-mush", icon: url ? img(url, "mushroom") : "🍄",
+             text: `Mushroom used <span class="dim">·</span> <b>${esc(x[1])}</b> left` };
+  }
+  if (/Last mushroom used/.test(m)) {
+    const url = A(it.mushroom);
+    return { cls: "tk-mush", icon: url ? img(url, "mushroom") : "🍄",
+             text: `Last mushroom <span class="dim">(ring exit)</span>` };
+  }
+  if (/^FINISH/.test(m))
+    return { cls: "tk-finish", icon: "🏁", text: `<b>FINISH</b> <span class="dim">— result</span>` };
+  if (/BEATEN/.test(m))
+    return { cls: "tk-win", icon: "🏅", text: `Ghost <b class="win">BEATEN</b>` };
+  if (/Lost vs ghost/.test(m))
+    return { cls: "tk-lost", icon: img(BOO, "ghost"), text: `<b class="bad">Lost</b> vs ghost` };
+  if (/NEW RECORD/.test(m))
+    return { cls: "tk-rec", icon: "🏆", text: `<b class="g">NEW RECORD</b>` };
+  if (x = m.match(/^CC class detected:\s*(\d+)/)) {
+    const cc = x[1];
+    return { cls: cc === "200" ? "tk-cc200" : "tk-cc150", icon: "🎚️",
+             text: `CC class <b class="cc${cc === "200" ? "200" : "150"}">${esc(cc)}cc</b>` };
+  }
+  if (x = m.match(/^Mode detected:\s*(\w+)/)) {
+    const mode = x[1];
+    return { cls: "tk-mode", icon: mode === "ghost" ? img(BOO, "ghost") : "🏎️",
+             text: `Mode <b>${esc(mode)}</b>` };
+  }
+  if (x = m.match(/^Track detected:\s*(\S+)/)) {
+    const t = trackOf(x[1]);
+    const name = t ? locName(t) : pretty(x[1].replace(/^track\./, ""));
+    const icon = t && t.cup && t.cup.icon ? img(A(t.cup.icon), "cup") : "📍";
+    return { cls: "tk-track", icon, text: `Track <b>${esc(name)}</b>` };
+  }
+  if (/Cup screen/.test(m))
+    return { cls: "", icon: "🔄", text: `Cup screen <span class="dim">— context reset</span>` };
+  if (/^Clip saved/.test(m))
+    return { cls: "", icon: "🎞️", text: `<span class="dim">Clip saved</span>` };
+  if (/ABORTED/.test(m))
+    return { cls: "tk-lost", icon: "⚠️", text: esc(m) };
+  return { cls: "", icon: "·", text: esc(m) };
 };
 // assign innerHTML only when it actually changed — skips per-poll DOM churn and,
 // crucially for the event ticker, stops the 1.5s scroll-to-top reset when nothing
@@ -1361,7 +1440,8 @@ function updateLive() {
     + (c.cc ? ccChip(c.cc) : "")
     || `<span class="badge">${T("noContext")}</span>`);
   setHTML(document.getElementById("lv-ticker"), (s.ticker || [])
-    .map(i => `<div><span class="tt">${fmtT(i.t).replace(/\.\d+$/, "")}</span><span class="em">${tickerEmoji(i.msg)}</span><span>${esc(i.msg)}</span></div>`)
+    .map(i => { const r = tickerRow(i);
+      return `<div class="tk ${r.cls}"><span class="tt">${fmtT(i.t).replace(/\.\d+$/, "")}</span><span class="em">${r.icon}</span><span class="msg">${r.text}</span></div>`; })
     .join("") || `<div class="tickempty">
       <div class="step"><span class="n">1</span>🗺️ ${T("stepPick")}</div>
       <div class="step"><span class="n">2</span>🚦 ${T("stepStart")}</div>
