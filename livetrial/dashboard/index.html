@@ -1366,6 +1366,20 @@ const tickerRow = i => {
     return { cls: "", icon: "🔄", text: `Cup screen <span class="dim">— context reset</span>` };
   if (/^Clip saved/.test(m))
     return { cls: "", icon: "🎞️", text: `<span class="dim">Clip saved</span>` };
+  // "recorded" is matched before "finished" so the two Run rows never collide
+  if (x = m.match(/^Run\s+(\d+)\s+recorded/)) {
+    const url = A("images/items/icons/027_crazy_eight.png");
+    return { cls: "tk-finish", icon: url ? img(url, "recorded") : "🎬",
+             text: `Run <b>${esc(x[1])}</b> <span class="dim">recorded</span>` };
+  }
+  if (x = m.match(/^Run\s+(\d+)\s+finished(?:\s+—\s+total\s+(\S+))?(.*)$/)) {
+    const url = A("images/items/icons/023_super_star.png");
+    const total = x[2], rest = x[3] || "";
+    return { cls: "tk-finish", icon: url ? img(url, "finished") : "🏁",
+             text: total
+               ? `Run <b>${esc(x[1])}</b> finished <span class="dim">· total</span> <b>${esc(total)}</b>`
+               : `Run <b>${esc(x[1])}</b> finished<span class="dim">${esc(rest)}</span>` };
+  }
   if (/ABORTED/.test(m))
     return { cls: "tk-lost", icon: "⚠️", text: esc(m) };
   return { cls: "", icon: "·", text: esc(m) };
