@@ -439,7 +439,13 @@ class Analyzer:
             self.hud_lost_since = None
         else:
             self.hud_lost_since = self.hud_lost_since or ms
-            budget = 25000 if have_record else (10000 if have_banner else 3000)
+            # No-banner budget widened 3s -> 6s: a live race can lose all HUD
+            # anchors (coins/lap/ring) for a few seconds through a tunnel / dark
+            # or reflective section (seen on 3DS Rosalina's Ice World, which
+            # aborted a normal run right at the old 3s threshold). A genuine
+            # quit-to-menu still aborts, just 3s later; a brief mid-race gap no
+            # longer kills a live run.
+            budget = 25000 if have_record else (10000 if have_banner else 6000)
             if ms - self.hud_lost_since > budget:
                 self._close_run(aborted=True,
                                 reason="result_skipped" if have_banner else "hud_lost", ms=ms)
