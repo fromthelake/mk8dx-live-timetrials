@@ -298,6 +298,26 @@ class Analyzer:
         r = self.run
         rel = ms - r["goAtMs"]
 
+        # PAUSE HOLD (checked FIRST, before any finish/abort/coin/lap logic):
+        # pausing mid-run is LEGAL — the player can resume and the SAME run
+        # continues. The pause overlay covers the race HUD, which would otherwise
+        # read as HUD-loss and trip the 3s abort below (wrongly closing the run
+        # as "returned to the menus"). The pause screen has its own icon-only,
+        # language-independent controller-hint bar (052/053/054) that never shows
+        # during normal racing, so match it at the same 0.8 the other menu
+        # templates use. While it is on screen we HOLD: reset the HUD-lost timer
+        # so the abort countdown can't fire, and return immediately — no finish,
+        # abort, coin, lap or mushroom detection runs on a frozen paused frame.
+        # (You can't pause on the result screen, so no real finish is masked.)
+        # When the pause ends the overlay is gone and the HUD is back, so racing
+        # resumes on the next frame with a fresh timer. A genuine quit-to-menu
+        # replaces the pause overlay with the menu (NO pause template), so the
+        # normal HUD-lost / menu-gate abort still fires once the overlay clears —
+        # this guard only suppresses the abort WHILE the pause overlay is up.
+        if any(m.match(frame, p, 0.8) for p in self.flow["pause"]["hintStates"]):
+            self.hud_lost_since = None
+            return
+
         # finish gate: a result screen can ONLY exist once the in-race HUD is
         # gone, so the whole finish block (sidebar + banners) is checked only
         # while the HUD is absent. Measured: the sidebar templates (best_state,
