@@ -369,13 +369,14 @@
                 align-items: baseline; }
   .ticker .tt { color: var(--ink-muted); font-variant-numeric: tabular-nums; min-width: 52px; flex: none; }
   /* fixed-size icon slot: every icon (emoji OR asset img) occupies the SAME box so
-     rows line up — the wide Boo and the tall coin both fit the same 22x16 cell */
-  .ticker .em { flex: none; width: 22px; height: 16px; display: inline-flex;
-                align-items: center; justify-content: center; font-size: 14px; line-height: 1; }
-  .ticker .em img { max-width: 18px; max-height: 16px; width: auto; height: auto; object-fit: contain; }
+     rows line up — the wide Boo and the tall coin both fit the same 28x24 cell.
+     Sized up for legibility ("clearly readable at a glance") while staying tidy. */
+  .ticker .em { flex: none; width: 28px; height: 24px; display: inline-flex;
+                align-items: center; justify-content: center; font-size: 19px; line-height: 1; }
+  .ticker .em img { max-width: 24px; max-height: 24px; width: auto; height: auto; object-fit: contain; }
   .ticker .waiting { color: var(--ink-muted); border-bottom: 0; font-style: italic; }
   /* event rows: thin accent bar keyed to event category + one bold key value */
-  .ticker .tk { align-items: center; border-left: 3px solid var(--baseline);
+  .ticker .tk { align-items: center; min-height: 26px; border-left: 3px solid var(--baseline);
                 padding-left: 8px; border-radius: 2px; }
   .ticker .tk .msg { color: var(--ink-2); }
   .ticker .tk b { font-weight: 800; color: var(--ink-1); }
@@ -1331,7 +1332,7 @@ const tickerRow = i => {
   if (/Last mushroom used/.test(m)) {
     const url = A(it.mushroom);
     return { cls: "tk-mush", icon: url ? img(url, "mushroom") : "🍄",
-             text: `Last mushroom <span class="dim">(ring exit)</span>` };
+             text: `<b>Last</b> mushroom used <span class="dim">(ring exit)</span>` };
   }
   if (/^FINISH/.test(m))
     return { cls: "tk-finish", icon: "🏁", text: `<b>FINISH</b> <span class="dim">— result</span>` };
