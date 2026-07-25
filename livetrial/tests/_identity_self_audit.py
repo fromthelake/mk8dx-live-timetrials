@@ -25,6 +25,16 @@ Two passes per category, exactly like the flag audit:
                           jitter), so we can separate real matcher gaps from
                           synthetic-wash light/edge artefacts.
 
+REALISTIC BACKGROUND (2026-07-25): an earlier version composited every
+reference onto a uniform grey-200 slot, pushing the crop-mean to ~0.78. That
+forced identify_crop's pooled gain-normalisation to its 0.6 floor and dimmed
+small-mask parts ~40%, manufacturing a FALSE "small round kart -> Triforcer"
+body cluster (and inflated tire cross-base ties) that does NOT exist on real
+frames. Each reference is now composited onto a per-category card background
+whose brightness matches the PRODUCTION crop-mean regime (measured from a real
+result frame: char ~0.70, kart ~0.50, wheel ~0.49, glider ~0.64), so the
+gain-normalisation behaves exactly as it does live. See `_slot_backgrounds`.
+
 READ-ONLY diagnostic: imports the matcher + identity read-only, changes
 nothing. Run:  python livetrial/tests/_identity_self_audit.py
 """
@@ -48,9 +58,48 @@ LAPS = "3laps"
 OX, OY = 549, 120
 CW = 1232.0 - 549.0    # 683, documented card width (_CARD_X)
 CH = 227.0             # _CARD_HEIGHT[3]
-CARD_BG = (200, 200, 200)   # BGR grey ghost-card the template is washed toward
+CARD_BG = (200, 200, 200)   # BGR grey filling the frame OUTSIDE the slot (unused by the matcher)
 WASH = 0.12                 # blend fraction toward the translucent card bg
 THIN = 0.02                 # "dangerously close" score-margin threshold
+
+# Real result frame the per-category card backgrounds are measured from. The
+# scenario fixtures are cut straight from timetrials_tests.mp4, so this is an
+# actual production card. 3lap_solo_off0 has a clean player card and no ghost.
+_BG_FIXTURE = HERE / "scenario_fixtures" / "3lap_solo_off0.png"
+
+
+def _slot_backgrounds():
+    """Per-category card-background grey reproducing the PRODUCTION crop-mean
+    regime, replacing the old uniform grey-200 (see module docstring).
+
+    Extract each category's real slot crop from `_BG_FIXTURE` (the region the
+    live reader actually reads) and fill the transparent template region with a
+    NEUTRAL grey at that slot's measured mean brightness. The mean is what drives
+    identify_crop's pooled gain-normalisation, so matching it per category makes
+    the audit's gain behave exactly as it does live. A flat grey (rather than the
+    real textured crop) is used deliberately: pasting the real crop lets its own
+    icon bleed through the transparent template pixels and biases every rival
+    comparison (measured: characters collapse to near-ties, tires get WORSE),
+    whereas a neutral grey at the right brightness is unbiased and icon-free."""
+    reader = I.IdentityReader()
+    img = cv2.imread(str(_BG_FIXTURE))
+    if img is None:
+        return {k: CARD_BG for k in ("character", "kart", "wheel", "glider")}
+    rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+    _, yp = reader._probe._best_y(rgb, "player")
+    x1, y1, x2, y2 = reader._card_box(yp, 3)
+    rs = cam.deploy_slot_boxes("3laps", x2 - x1, y2 - y1)
+    bg = {}
+    for kind in ("character", "kart", "wheel", "glider"):
+        sx, sy, sw, sh = rs[kind]
+        bx, by = int(x1 + sx), int(y1 + sy)
+        crop = img[by:by + int(round(sh)), bx:bx + int(round(sw))]
+        v = int(round(float(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB).mean()))) if crop.size else 128
+        bg[kind] = (v, v, v)
+    return bg
+
+
+SLOT_BG = _slot_backgrounds()
 
 # category -> (matcher group, discriminator or None)
 CATS = [
@@ -88,10 +137,11 @@ def _slot_box(kind: str):
     return (OX + sx, OY + sy, sw, sh)
 
 
-def _composite(rgb01, mask, box, jitter, wash):
-    """Composite one reference template into `box` on a blank card-bg frame,
-    with an optional translucent-card wash and integer jitter, mirroring
-    _flag_self_audit._composite."""
+def _composite(rgb01, mask, box, jitter, wash, bg):
+    """Composite one reference template into `box` on a card-bg frame, with an
+    optional translucent-card wash and integer jitter. `bg` is the per-category
+    card-background BGR grey (production crop-mean regime) the transparent
+    template region is filled with and the wash blends toward."""
     x, y, w, h = box
     x, y, w, h = int(round(x)), int(round(y)), int(round(w)), int(round(h))
     frame = np.full((720, 1280, 3), CARD_BG, np.uint8)
@@ -99,10 +149,10 @@ def _composite(rgb01, mask, box, jitter, wash):
                     interpolation=cv2.INTER_AREA)
     m = cv2.resize(mask, (w, h), interpolation=cv2.INTER_AREA)[:, :, None]
     if wash > 0:
-        bg = np.full_like(tl, CARD_BG)
-        tl = cv2.addWeighted(tl, 1.0 - wash, bg, wash, 0)
+        wbg = np.full_like(tl, bg)
+        tl = cv2.addWeighted(tl, 1.0 - wash, wbg, wash, 0)
     jx, jy = jitter
-    tile = np.full((h, w, 3), CARD_BG, np.uint8)
+    tile = np.full((h, w, 3), bg, np.uint8)
     tile = (tl.astype(np.float32) * m + tile.astype(np.float32) * (1 - m)).astype(np.uint8)
     frame[y + jy:y + jy + h, x + jx:x + jx + w] = tile
     return frame
@@ -126,12 +176,13 @@ def _pass(kind, group, disc, wash):
     g = st["groups"][group]
     names = st["display_names"]
     box = _slot_box(kind)
+    bg = SLOT_BG.get(kind, CARD_BG)
     rng = np.random.default_rng(0)
     rank1 = base_rank1 = 0
     fails, thin, broke = [], [], []
     for i, rid in enumerate(g["ids"]):
         jitter = (int(rng.integers(-1, 2)), int(rng.integers(-1, 2)))
-        frame = _composite(g["rgb"][i], g["mask"][i], box, jitter, wash)
+        frame = _composite(g["rgb"][i], g["mask"][i], box, jitter, wash, bg)
         base = cam.identify_crop_search(frame, box, group, search=1, topk=8)
         base_id = base.get("id")
         base_top = base.get("topk") or base.get("top3") or []
@@ -157,6 +208,8 @@ def run():
     print("IDENTITY SELF-AUDIT — characters / bodies / tires / gliders")
     print(f"(each reference composited into its calibrated {LAPS} slot, 1px "
           f"jitter; CLEAN = pure cross-collision, WASHED wash={WASH:.2f})")
+    print("realistic per-category card backgrounds (production crop-mean regime): "
+          + ", ".join(f"{k}={SLOT_BG[k][0]}" for k in ("character", "kart", "wheel", "glider")))
     bmap = _base_map()
     # bodies/gliders are subset-filtered in production; characters/tires are not
     variant_filtered = {"bodies", "gliders"}

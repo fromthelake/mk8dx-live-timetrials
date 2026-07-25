@@ -33,8 +33,38 @@ from livetrial import identity_matcher as cam  # noqa: E402
 # only the size + inset matter, the absolute position is irrelevant.
 SLOT = (937, 375, 54, 36)
 WASH = 0.12          # blend fraction toward the translucent card background
-CARD_BG = (200, 200, 200)  # BGR grey ghost-card the flag is washed toward
 THIN = 0.02          # "dangerously close" score-margin threshold
+
+
+def _flag_slot_background():
+    """Card-background grey reproducing the PRODUCTION flag crop-mean regime,
+    replacing the old uniform grey-200 (crop-mean ~0.78) that forced the
+    matcher's pooled gain-normalisation to its floor and inflated the light/white
+    flag ties (Japan / South Korea / Cyprus were collapsing onto pale Botswana).
+    Measured from the real ghost flag slot of a result frame cut from
+    timetrials_tests.mp4 (~0.54 mean)."""
+    fixture = HERE / "scenario_fixtures" / "3lap_win_off0.png"
+    img = cv2.imread(str(fixture))
+    if img is None:
+        return (200, 200, 200)
+    reader = I.IdentityReader()
+    rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+    _, yg = reader._probe._best_y(rgb, "ghost")
+    if yg is None:
+        return (138, 138, 138)
+    x1, y1, x2, y2 = reader._card_box(yg, 3)
+    dw, dh = cam.DEPLOY_CARD["3laps"]
+    fb = reader._FLAG_BOX
+    fx = fb[0] / dw * (x2 - x1) + x1
+    fy = fb[1] / dh * (y2 - y1) + y1
+    fw = fb[2] / dw * (x2 - x1)
+    fh = fb[3] / dh * (y2 - y1)
+    crop = img[int(fy):int(fy) + int(round(fh)), int(fx):int(fx) + int(round(fw))]
+    v = int(round(float(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB).mean()))) if crop.size else 138
+    return (v, v, v)
+
+
+CARD_BG = _flag_slot_background()  # BGR grey ghost-card the flag is filled with / washed toward
 
 
 def _names():
