@@ -231,6 +231,58 @@ def _flag_disambiguate(work, box, res, *, margin=0.06, flip=0.04):
     return out
 
 
+def _flag_white_rerank(work, box, res, *, sat_max=0.35, flip=0.05):
+    """Recover a mostly-white / pale flag (Japan, South Korea, Cyprus, Israel)
+    that the gain-normalised whole-box masked-RGB drops out of the candidate set
+    ENTIRELY (not just a near-tie).
+
+    A near-white flag has a high crop mean; identify_crop's pooled gain-
+    normalisation floors the gain and washes the white toward mid-grey, so the
+    masked-RGB no longer separates it and the true country falls out of the
+    top-12 (measured on the realistic self-audit: Japan / South Korea / Cyprus
+    -> Mauritania / Botswana, self not even ranked; Israel -> El Salvador).
+    _flag_disambiguate cannot help — it only re-scores the near-tie, and the true
+    flag is not in it. The coarse colour-POSITION grid, however, still nails
+    these flags (Japan grid 0.933, self #1 by >=0.045 over the WHOLE pool). So
+    when the QUERY crop is mostly white (mean saturation <= sat_max) — which the
+    in-game flags that actually appear are NOT (NL/GB/DE/FR sit at 0.44-0.57) —
+    re-score the FULL flag pool on the grid and flip to the grid winner only when
+    it beats the whole-box winner's grid score decisively (>= flip). The grid is
+    reliable across the whole pool (self #1 for every flag), so any already-
+    correct low-sat read is kept correct. Scoped to the flag field;
+    identity_matcher's core is untouched."""
+    st = cam._ensure_loaded()
+    g = st["groups"]["flags"]
+    idmap = {rid: i for i, rid in enumerate(g["ids"])}
+    x, y, w, h = box
+    tw, th = int(round(w)), int(round(h))
+    dx, dy = int(res.get("dx", 0)), int(res.get("dy", 0))
+    qx, qy = int(round(x)) + dx, int(round(y)) + dy
+    q = work[qy:qy + th, qx:qx + tw]
+    if q.shape[:2] != (th, tw):
+        return res
+    sat = float(cv2.cvtColor(q, cv2.COLOR_BGR2HSV)[:, :, 1].mean()) / 255.0
+    if sat > sat_max:
+        return res
+    rgbs, m3s, _ = cam._sized_group("flags", tw, th)
+    gr, gc = _FLAG_GRID
+    qf = _flag_grid_feature(cv2.cvtColor(q, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0,
+                            np.ones((th, tw), np.float32), gr, gc)
+    denom = float(gr * gc * 3)
+    gscore = {}
+    for rid in g["ids"]:
+        i = idmap[rid]
+        tf = _flag_grid_feature(rgbs[i], m3s[i][:, :, 0], gr, gc)
+        gscore[rid] = 1.0 - float(np.abs(qf - tf).sum()) / denom
+    winner = max(g["ids"], key=lambda r: gscore[r])
+    base = res.get("id")
+    if winner == base or gscore[winner] - gscore.get(base, 0.0) < flip:
+        return res
+    out = cam.identify_crop_search(work, box, "flags", subset_ids=[winner], search=1)
+    out["flag_white_rerank"] = True
+    return out
+
+
 def _anchor_delta(race_key: str) -> float:
     """Vertical distance between the ghost and player card anchors (px)."""
     o = _GRID[race_key]["owners"]
@@ -487,6 +539,7 @@ class IdentityReader:
             fbox = (ox + fx + 2, oy + fy + 2, fw - 4, fh - 4)
             flag = cam.identify_crop_search(fsrc, fbox, "flags", search=2, topk=10)
             flag = _flag_disambiguate(fsrc, fbox, flag)
+            flag = _flag_white_rerank(fsrc, fbox, flag)
             out["flag"] = _slim(flag)
         return out
 

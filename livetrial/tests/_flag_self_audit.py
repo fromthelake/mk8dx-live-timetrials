@@ -106,6 +106,7 @@ def _pass(g, names, fbox, wash):
         base_top = out.get("topk") or out.get("top3") or []
         base_rank1 += (base_id == rid)
         final = I._flag_disambiguate(frame, fbox, out)
+        final = I._flag_white_rerank(frame, fbox, final)
         got = final.get("id")
         if got == rid:
             rank1 += 1
