@@ -504,6 +504,32 @@ const STR = {
     speed: "Snelheid", accel: "Acceleratie", weight: "Gewicht", handling: "Besturing", grip: "Grip", miniturbo: "Mini-turbo",
     identical: "speler en ghost rijden identieke setups", vsWr: "vs WR", bestPossible: "theoretisch best",
     nameRead: "naamstrip", statsLegendCap: "5,75-limiet",
+    // live-ticker phrasing: each returns the row's inner HTML (bold key value +
+    // dim surrounds already placed) so word order localizes cleanly per language.
+    // Values (n, total, name, cc…) are pre-escaped by tickerRow.
+    tk: {
+      go: () => `<b class="win">GO!</b> <span class="dim">race gestart</span>`,
+      countdown: () => `Aftellen <span class="dim">— race begint</span>`,
+      lap: n => `Ronde <b>${n}</b>`,
+      coins: (a, b) => `Munten ${a} <span class="arw">→</span> <b class="g">${b}</b>`,
+      mush: n => `Paddenstoel gebruikt <span class="dim">·</span> <b>${n}</b> over`,
+      lastMush: () => `<b>Laatste</b> paddenstoel <span class="dim">(ring-uitgang)</span>`,
+      finishWait: () => `Resultaatscherm — <b>even laten staan</b>, ik lees je tijden…`,
+      beaten: () => `Ghost <b class="win">verslagen</b>`,
+      lost: () => `<b class="bad">Verloren</b> van ghost`,
+      record: () => `<b class="g">NIEUW RECORD</b>`,
+      cc: cc => `CC-klasse <b class="cc${cc === "200" ? "200" : "150"}">${cc}cc</b>`,
+      mode: m => `Modus <b>${m}</b>`,
+      track: name => `Baan <b>${name}</b>`,
+      cupReset: () => `Cupscherm <span class="dim">— context gereset</span>`,
+      clipSaved: () => `<span class="dim">Clip opgeslagen</span>`,
+      runFinished: (n, total) => total
+        ? `Run <b>${n}</b> gefinisht <span class="dim">· totaal</span> <b>${total}</b>`
+        : `Run <b>${n}</b> gefinisht`,
+      runSkipped: n => `Run <b>${n}</b> gefinisht <span class="dim">— resultaatscherm te kort, geen tijden gelezen</span>`,
+      runDone: n => `Run <b>${n}</b> opgeslagen — start de volgende race of probeer deze opnieuw.`,
+      aborted: (n, reason) => `Run ${n} gestopt <span class="dim">(${reason})</span>`,
+    },
   },
   en: {
     runs: "Runs", tracks: "Tracks", onlyFinished: "finished only", showArchived: "show archived",
@@ -545,6 +571,30 @@ const STR = {
     speed: "Speed", accel: "Acceleration", weight: "Weight", handling: "Handling", grip: "Grip", miniturbo: "Mini-turbo",
     identical: "player and ghost run identical setups", vsWr: "vs WR", bestPossible: "theoretical best",
     nameRead: "name strip", statsLegendCap: "5.75 cap",
+    // live-ticker phrasing (see nl.tk); returns row inner HTML, values pre-escaped.
+    tk: {
+      go: () => `<b class="win">GO!</b> <span class="dim">race started</span>`,
+      countdown: () => `Countdown <span class="dim">— race starting</span>`,
+      lap: n => `Lap <b>${n}</b>`,
+      coins: (a, b) => `Coins ${a} <span class="arw">→</span> <b class="g">${b}</b>`,
+      mush: n => `Mushroom used <span class="dim">·</span> <b>${n}</b> left`,
+      lastMush: () => `<b>Last</b> mushroom used <span class="dim">(ring exit)</span>`,
+      finishWait: () => `Result screen — <b>keep it up</b>, reading your times…`,
+      beaten: () => `Ghost <b class="win">beaten</b>`,
+      lost: () => `<b class="bad">Lost</b> to ghost`,
+      record: () => `<b class="g">NEW RECORD</b>`,
+      cc: cc => `CC class <b class="cc${cc === "200" ? "200" : "150"}">${cc}cc</b>`,
+      mode: m => `Mode <b>${m}</b>`,
+      track: name => `Track <b>${name}</b>`,
+      cupReset: () => `Cup screen <span class="dim">— context reset</span>`,
+      clipSaved: () => `<span class="dim">Clip saved</span>`,
+      runFinished: (n, total) => total
+        ? `Run <b>${n}</b> finished <span class="dim">· total</span> <b>${total}</b>`
+        : `Run <b>${n}</b> finished`,
+      runSkipped: n => `Run <b>${n}</b> finished <span class="dim">— result screen too short, no times read</span>`,
+      runDone: n => `Run <b>${n}</b> saved — start the next race or retry this one.`,
+      aborted: (n, reason) => `Run ${n} stopped <span class="dim">(${reason})</span>`,
+    },
   },
 };
 let LANG = localStorage.getItem("lt-lang") || "nl";
@@ -1312,73 +1362,77 @@ function phaseClass(s) {
 const tickerRow = i => {
   const m = i.msg || "";
   const it = (META && META.items) || {};
+  const L = STR[LANG].tk;                 // localized ticker phrasing (nl / en)
   const ctxTrack = ((DATA.liveState || {}).ctx || {}).track;
   const img = (url, alt) => `<img src="${url}" alt="${alt || ""}">`;
   let x;
   if (/^GO!/.test(m))
-    return { cls: "tk-go", icon: "🚦", text: `<b class="win">GO!</b> <span class="dim">race started</span>` };
+    return { cls: "tk-go", icon: "🚦", text: L.go() };
   if (/^Countdown/.test(m))
-    return { cls: "tk-count", icon: "⏱️", text: `Countdown <span class="dim">— race starting</span>` };
+    return { cls: "tk-count", icon: "⏱️", text: L.countdown() };
   if (x = m.match(/^Lap\s+(\d+)/))
-    return { cls: "tk-lap", icon: "🏁", text: `Lap <b>${esc(x[1])}</b>` };
+    return { cls: "tk-lap", icon: "🏁", text: L.lap(esc(x[1])) };
   if (x = m.match(/^Coins\s+(\d+)\s*→\s*(\d+)/)) {
     // correct currency for the current track: rupee on Hyrule, bell on Animal
     // Crossing, else the plain coin — mirrors the per-run coin icon logic
     const url = A((it.coinByTrack || {})[ctxTrack] || it.coin);
     return { cls: "tk-coin", icon: url ? img(url, "coins") : "🪙",
-             text: `Coins ${esc(x[1])} <span class="arw">→</span> <b class="g">${esc(x[2])}</b>` };
+             text: L.coins(esc(x[1]), esc(x[2])) };
   }
   if (x = m.match(/Mushroom used \((\d+) left\)/)) {
     const url = A(it.mushroom);
-    return { cls: "tk-mush", icon: url ? img(url, "mushroom") : "🍄",
-             text: `Mushroom used <span class="dim">·</span> <b>${esc(x[1])}</b> left` };
+    return { cls: "tk-mush", icon: url ? img(url, "mushroom") : "🍄", text: L.mush(esc(x[1])) };
   }
   if (/Last mushroom used/.test(m)) {
     const url = A(it.mushroom);
-    return { cls: "tk-mush", icon: url ? img(url, "mushroom") : "🍄",
-             text: `<b>Last</b> mushroom used <span class="dim">(ring exit)</span>` };
+    return { cls: "tk-mush", icon: url ? img(url, "mushroom") : "🍄", text: L.lastMush() };
   }
+  // result-screen detection: re-render the server's "finish" line as WAIT guidance
+  // (the finish event fires exactly when the read starts — the right moment to ask
+  // the user to keep the result screen up). ⏳ hourglass reinforces "reading…".
   if (/^FINISH/.test(m))
-    return { cls: "tk-finish", icon: "🏁", text: `<b>FINISH</b> <span class="dim">— result</span>` };
+    return { cls: "tk-finish", icon: "⏳", text: L.finishWait() };
   if (/BEATEN/.test(m))
-    return { cls: "tk-win", icon: "🏅", text: `Ghost <b class="win">BEATEN</b>` };
+    return { cls: "tk-win", icon: "🏅", text: L.beaten() };
   if (/Lost vs ghost/.test(m))
-    return { cls: "tk-lost", icon: img(BOO, "ghost"), text: `<b class="bad">Lost</b> vs ghost` };
+    return { cls: "tk-lost", icon: img(BOO, "ghost"), text: L.lost() };
   if (/NEW RECORD/.test(m))
-    return { cls: "tk-rec", icon: "🏆", text: `<b class="g">NEW RECORD</b>` };
+    return { cls: "tk-rec", icon: "🏆", text: L.record() };
   if (x = m.match(/^CC class detected:\s*(\d+)/)) {
     const cc = x[1];
-    return { cls: cc === "200" ? "tk-cc200" : "tk-cc150", icon: "🎚️",
-             text: `CC class <b class="cc${cc === "200" ? "200" : "150"}">${esc(cc)}cc</b>` };
+    return { cls: cc === "200" ? "tk-cc200" : "tk-cc150", icon: "🎚️", text: L.cc(esc(cc)) };
   }
   if (x = m.match(/^Mode detected:\s*(\w+)/)) {
     const mode = x[1];
-    return { cls: "tk-mode", icon: mode === "ghost" ? img(BOO, "ghost") : "🏎️",
-             text: `Mode <b>${esc(mode)}</b>` };
+    return { cls: "tk-mode", icon: mode === "ghost" ? img(BOO, "ghost") : "🏎️", text: L.mode(esc(mode)) };
   }
   if (x = m.match(/^Track detected:\s*(\S+)/)) {
     const t = trackOf(x[1]);
     const name = t ? locName(t) : pretty(x[1].replace(/^track\./, ""));
     const icon = t && t.cup && t.cup.icon ? img(A(t.cup.icon), "cup") : "📍";
-    return { cls: "tk-track", icon, text: `Track <b>${esc(name)}</b>` };
+    return { cls: "tk-track", icon, text: L.track(esc(name)) };
   }
   if (/Cup screen/.test(m))
-    return { cls: "", icon: "🔄", text: `Cup screen <span class="dim">— context reset</span>` };
+    return { cls: "", icon: "🔄", text: L.cupReset() };
   if (/^Clip saved/.test(m))
-    return { cls: "", icon: "🎞️", text: `<span class="dim">Clip saved</span>` };
-  // "recorded" is matched before "finished" so the two Run rows never collide
+    return { cls: "", icon: "🎞️", text: L.clipSaved() };
+  // DONE/PROCEED: the run is fully complete (read + clip), so re-render the
+  // "Run N recorded" line as the "safe to move on" guidance. Matched before
+  // "finished" so the two Run rows never collide.
   if (x = m.match(/^Run\s+(\d+)\s+recorded/)) {
     const url = A("images/items/icons/027_crazy_eight.png");
-    return { cls: "tk-finish", icon: url ? img(url, "recorded") : "🎬",
-             text: `Run <b>${esc(x[1])}</b> <span class="dim">recorded</span>` };
+    return { cls: "tk-finish", icon: url ? img(url, "recorded") : "🎬", text: L.runDone(esc(x[1])) };
   }
   if (x = m.match(/^Run\s+(\d+)\s+finished(?:\s+—\s+total\s+(\S+))?(.*)$/)) {
     const url = A("images/items/icons/023_super_star.png");
     const total = x[2], rest = x[3] || "";
-    return { cls: "tk-finish", icon: url ? img(url, "finished") : "🏁",
-             text: total
-               ? `Run <b>${esc(x[1])}</b> finished <span class="dim">· total</span> <b>${esc(total)}</b>`
-               : `Run <b>${esc(x[1])}</b> finished<span class="dim">${esc(rest)}</span>` };
+    const text = /skipped|no times/.test(rest) ? L.runSkipped(esc(x[1]))
+               : L.runFinished(esc(x[1]), total ? esc(total) : null);
+    return { cls: "tk-finish", icon: url ? img(url, "finished") : "🏁", text };
+  }
+  if (x = m.match(/^Run\s+(\d+)\s+ABORTED\s*\(([^)]*)\)/)) {
+    const reason = (STR[LANG].abortedReason || {})[x[2]] || x[2];
+    return { cls: "tk-lost", icon: "⚠️", text: L.aborted(esc(x[1]), esc(reason)) };
   }
   if (/ABORTED/.test(m))
     return { cls: "tk-lost", icon: "⚠️", text: esc(m) };
