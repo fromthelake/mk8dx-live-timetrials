@@ -24,6 +24,14 @@ LAP3 = [f"{T}hud_lap3_{i}" for i in (1, 2, 3)]
 LAP7 = [f"{T}hud_lap7_{i}" for i in range(1, 8)]
 MUSH = [f"{T}hud_items_mushrooms_{i}" for i in (3, 2, 1)]
 
+# Pause hysteresis window (ms). Once the pause-hint bar is confidently seen, the
+# run stays "paused" for this long after it last matched, bridging the few
+# fade-in/out frames where the hint bar dips below threshold while the race HUD
+# is still absent — so no abort timer can start mid-pause. Short enough that a
+# genuine quit-to-menu (pause overlay replaced by a cup/menu screen) still
+# aborts promptly once the hold lapses.
+PAUSE_HOLD_MS = 1500
+
 
 def fmt_t(ms):
     s = ms / 1000.0
@@ -42,6 +50,9 @@ class Analyzer:
         self.run = None
         self.hud_lost_since = None
         self.ring_lost_since = None
+        # pause hysteresis: wall-ms until which the run is still treated as
+        # paused after the last confident pause-hint frame (see _racing_frame).
+        self.pause_hold_until = None
         self.stable = {}          # debounce: key -> (candidate, count)
         # second, independent finish evidence: the circled lap-index "1" on
         # the result card (crops from the RF-DETR lap-index dataset; x is
@@ -301,22 +312,34 @@ class Analyzer:
         # PAUSE HOLD (checked FIRST, before any finish/abort/coin/lap logic):
         # pausing mid-run is LEGAL — the player can resume and the SAME run
         # continues. The pause overlay covers the race HUD, which would otherwise
-        # read as HUD-loss and trip the 3s abort below (wrongly closing the run
-        # as "returned to the menus"). The pause screen has its own icon-only,
+        # read as HUD-loss and trip the abort below (wrongly closing the run as
+        # "returned to the menus"). The pause screen has its own icon-only,
         # language-independent controller-hint bar (052/053/054) that never shows
-        # during normal racing, so match it at the same 0.8 the other menu
-        # templates use. While it is on screen we HOLD: reset the HUD-lost timer
-        # so the abort countdown can't fire, and return immediately — no finish,
-        # abort, coin, lap or mushroom detection runs on a frozen paused frame.
+        # during normal racing, so we key on it. Measured on a real 16s paused
+        # run: the bar sits rock-steady at pmax 0.948 through the whole pause, and
+        # only DIPS below 0.8 during the ~1-frame fade-in and ~4-frame (~130ms)
+        # fade-out — exactly the frames where the race HUD is ALSO gone. Those
+        # transition frames are the whole vulnerability, so:
+        #   * a confident hit (pmax>=0.8) FREEZES the frame: reset the HUD-lost
+        #     timer and return immediately — no finish/abort/coin/lap runs on a
+        #     paused frame — and (re)arm a short hysteresis hold.
+        #   * within that hold the overlay is fading and the hint bar dips, but
+        #     the HUD has not returned yet: we keep `paused` True (below) so the
+        #     HUD-lost timer can't start and NO abort path can fire. The hold is
+        #     cleared the instant the real HUD returns (hud_alive) so the resume
+        #     is clean, and it lapses on its own so a genuine quit-to-menu (pause
+        #     overlay replaced by a cup/menu/confirm screen, no hint bar) still
+        #     aborts once the HUD-gone menu evidence appears.
         # (You can't pause on the result screen, so no real finish is masked.)
-        # When the pause ends the overlay is gone and the HUD is back, so racing
-        # resumes on the next frame with a fresh timer. A genuine quit-to-menu
-        # replaces the pause overlay with the menu (NO pause template), so the
-        # normal HUD-lost / menu-gate abort still fires once the overlay clears —
-        # this guard only suppresses the abort WHILE the pause overlay is up.
-        if any(m.match(frame, p, 0.8) for p in self.flow["pause"]["hintStates"]):
+        pmax = max((m.corr(frame, p, search=1)
+                    for p in self.flow["pause"]["hintStates"]), default=0.0)
+        if pmax >= 0.8:
             self.hud_lost_since = None
+            self.pause_hold_until = ms + PAUSE_HOLD_MS
             return
+        # still "paused" during the brief fade-in/out hold after the last
+        # confident pause frame — belt-and-suspenders: block every abort below.
+        paused = self.pause_hold_until is not None and ms <= self.pause_hold_until
 
         # finish gate: a result screen can ONLY exist once the in-race HUD is
         # gone, so the whole finish block (sidebar + banners) is checked only
@@ -426,7 +449,11 @@ class Analyzer:
         # so allow 10s then close honestly as "result screen missed" instead
         # of pretending the run was quit.
         hud_alive = val is not None or lap_seen or ring
-        pause = any(m.match(frame, p, 0.75) for p in self.flow["pause"]["hintStates"])
+        # the race HUD is definitively back -> the pause is over; drop the hold so
+        # the resume is clean (and a later real quit isn't masked).
+        if hud_alive:
+            self.pause_hold_until = None
+            paused = False
         have_banner = any(e["type"].startswith("banner_") for e in r["events"])
         # A NEW RECORD plays a long celebration (new-ghost creation) before the
         # result screen settles — measured ~15-17s after the HUD goes, vs ~a few
@@ -435,7 +462,10 @@ class Analyzer:
         # run a much wider abort window or it aborts as "result_skipped" and the
         # times are never read (seen live: 7-lap win + new record).
         have_record = any(e["type"] == "banner_new_record" for e in r["events"])
-        if hud_alive or pause:
+        # `paused` (pause-hint hold, incl. the post-resume fade grace) keeps the
+        # HUD-lost timer parked so the blackout between "pause overlay gone" and
+        # "race HUD back" can't start the abort countdown on a legal pause.
+        if hud_alive or paused:
             self.hud_lost_since = None
         else:
             self.hud_lost_since = self.hud_lost_since or ms
@@ -466,19 +496,25 @@ class Analyzer:
         # Rosalina's Ice World: the cc confirm gate fired at rel=1.6s while the
         # lap AND ring HUD anchors were both live), so require hud_alive to be
         # False before either menu template is allowed to abort a live run.
-        on_confirm = (not hud_alive) and self._confirm_screen_cc(frame, thr=0.8) is not None
+        # ...and never while `paused`: during the post-resume grace the HUD is
+        # briefly absent, so this menu-gate would otherwise be free to fire if a
+        # pause-menu frame cross-matched. A genuine quit shows the cup/menu with
+        # NO pause hint, so the hold lapses and this still aborts once it does.
+        on_confirm = ((not hud_alive) and not paused
+                      and self._confirm_screen_cc(frame, thr=0.8) is not None)
         confirm_stable = on_confirm and self._debounced("abort_confirm", True, 3)
         if not on_confirm:
             self.stable.pop("abort_confirm", None)
-        if (not hud_alive and m.match(frame, T + "menu_button_l")
+        if (not paused and not hud_alive and m.match(frame, T + "menu_button_l")
                 and m.match(frame, T + "menu_button_r")) or confirm_stable:
             self._close_run(aborted=True,
                             reason="result_skipped" if have_banner else "menu_gate", ms=ms)
             self.ctx = self._fresh_context()
             self.state = "MENU"
             return
-        # a fresh countdown while racing = restart
-        if m.match(frame, T + "countdown_3", 0.85):
+        # a fresh countdown while racing = restart (never mid-pause: a resume
+        # countdown could momentarily look like a race-start "3").
+        if not paused and m.match(frame, T + "countdown_3", 0.85):
             self._arm(fno, ms, frame)
 
     def _save_ocr_zones(self, frame, banner_id, ms=0):
