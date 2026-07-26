@@ -459,13 +459,19 @@ class Analyzer:
                 return
         # menu-gate abort: cup screen, or a DEBOUNCED confirm screen at a
         # stricter threshold — a single race frame that happens to correlate
-        # with the banner/badge must never abort a run (seen on Baby Park)
-        on_confirm = self._confirm_screen_cc(frame, thr=0.8) is not None
+        # with the banner/badge must never abort a run (seen on Baby Park).
+        # A genuine quit-to-menu / cup / confirm screen has NO race HUD, so this
+        # can only be trusted while the HUD is absent: the confirm-screen cc
+        # banner+badge cross-matches a themed race background (measured on 3DS
+        # Rosalina's Ice World: the cc confirm gate fired at rel=1.6s while the
+        # lap AND ring HUD anchors were both live), so require hud_alive to be
+        # False before either menu template is allowed to abort a live run.
+        on_confirm = (not hud_alive) and self._confirm_screen_cc(frame, thr=0.8) is not None
         confirm_stable = on_confirm and self._debounced("abort_confirm", True, 3)
         if not on_confirm:
             self.stable.pop("abort_confirm", None)
-        if (m.match(frame, T + "menu_button_l") and m.match(frame, T + "menu_button_r")) or \
-                confirm_stable:
+        if (not hud_alive and m.match(frame, T + "menu_button_l")
+                and m.match(frame, T + "menu_button_r")) or confirm_stable:
             self._close_run(aborted=True,
                             reason="result_skipped" if have_banner else "menu_gate", ms=ms)
             self.ctx = self._fresh_context()
