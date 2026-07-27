@@ -674,13 +674,23 @@ class Analyzer:
                 from collections import Counter
                 vals = Counter(w["clock"])
                 val, n = vals.most_common(1)[0] if vals else (None, 0)
-                if val and n >= HUD_FREEZE_FRAMES and r.get("_hud_lap") != r["lap"]:
-                    r["_hud_lap"] = r["lap"]       # one report per lap
-                    r["events"].append({"t": rel, "type": "lapTime", "lap": r["lap"],
+                # Attribute the report by its VALUE, not by the lap counter.
+                # The counter may not have advanced when the window closes: on
+                # Baby Park (~9.4 s laps) lap 4's report was labelled lap 5, and
+                # the lap-index dedup then ate lap 5's own report — 5 of 6. On
+                # 40 s laps the counter always catches up, which is why only
+                # 7-lap runs showed it. Deduping on the value cannot make that
+                # mistake: two laps with an identical time are indistinguishable
+                # anyway, and one report each is what the game showed.
+                seen = r.setdefault("_hud_seen", [])
+                if val and n >= HUD_FREEZE_FRAMES and val not in seen:
+                    seen.append(val)
+                    lap_of = len(seen)          # the Nth report IS the Nth lap
+                    r["events"].append({"t": rel, "type": "lapTime", "lap": lap_of,
                                         "text": val, "frames": n})
                     dv = hudtimes.vote(w["delta"], max_dist=1)
                     if dv:
-                        r["events"].append({"t": rel, "type": "delta", "lap": r["lap"],
+                        r["events"].append({"t": rel, "type": "delta", "lap": lap_of,
                                             "ms": dv["ms"], "text": dv["text"],
                                             "side": "behind" if dv["ms"] > 0 else "ahead"})
 

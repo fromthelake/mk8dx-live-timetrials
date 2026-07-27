@@ -104,5 +104,5 @@
  "segShort": 7,
  "pixelThresh": 0.55,
  "areaFrac": 0.4,
- "stemRatio": 0.24
+ "stemExtent": 0.64
 }

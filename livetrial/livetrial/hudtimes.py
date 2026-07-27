@@ -252,13 +252,19 @@ def _read_sign(gray) -> str | None:
     # which overlaps the bar and is therefore high for BOTH glyphs — it read
     # every sign as '-' once the box was placed accurately, which broke all ten
     # positives while the four negatives passed.
-    bar = norm[int(h * 0.40):int(h * 0.60), :].mean()
-    if bar < 0.30:
+    # VERTICAL EXTENT of the ink in the centre columns. A '-' is only the bar,
+    # so its ink occupies a thin band; a '+' adds a stem through the whole cell.
+    # Comparing band means (the previous attempt) is fooled by anything bright
+    # under the bar — on capture-card footage `below` read 0.624 for a plain '-'
+    # and every sign inverted, while the digits decoded perfectly.
+    cx0, cx1 = int(w * 0.30), int(w * 0.70)
+    col = norm[:, cx0:cx1].max(axis=1)
+    lit = col > 0.55
+    if lit.sum() < 2:
         return None
-    above = norm[0:int(h * 0.32), :].max(axis=0).mean()
-    below = norm[int(h * 0.68):, :].max(axis=0).mean()
-    stem = (above + below) / 2.0
-    return "+" if stem > bar * float(g.get("stemRatio", 0.55)) else "-"
+    rows = np.where(lit)[0]
+    extent = (rows[-1] - rows[0] + 1) / float(h)
+    return "+" if extent > float(g.get("stemExtent", 0.45)) else "-"
 
 
 def read_delta(frame, is_rgb: bool = False) -> dict | None:
