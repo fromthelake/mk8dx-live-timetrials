@@ -72,6 +72,17 @@ let SEGS = {}, DIGITS = {};
 const grp = () => $("#grp").value;
 
 function cols(sign) { return G.columns[sign === "-" ? "-" : "+"]; }
+/* a cell is a PARALLELOGRAM: x is its left edge at the BOTTOM row, and it
+   slides by `tilt` for every row above. Top and bottom stay horizontal. */
+function cellPath(c, col, gy0, gy1, w, z, yoff) {
+  const xb = col.x, xt = col.x + col.tilt * (gy0 - gy1);
+  c.beginPath();
+  c.moveTo(xt * z, yoff + gy0 * z);
+  c.lineTo((xt + w) * z, yoff + gy0 * z);
+  c.lineTo((xb + w) * z, yoff + gy1 * z);
+  c.lineTo(xb * z, yoff + gy1 * z);
+  c.closePath();
+}
 
 function draw() {
   if (!G || !MAN.length) return;
@@ -95,17 +106,15 @@ function draw() {
     c.fillText(`${m.expectedText}   ${m.track.replace("track.", "")} lap${m.lap}`, 5, 15);
     const X = cols(m.sign);
     c.lineWidth = 1;
-    for (const gx of X) {
-      if (CELL) {
-        c.strokeStyle = "#4ad6ff";
-        c.strokeRect(gx * z, 22 + gy0 * z, G.glyphW * z, (gy1 - gy0) * z);
-      }
+    for (const col of X) {
+      if (CELL) { c.strokeStyle = "#4ad6ff"; cellPath(c, col, gy0, gy1, G.glyphW, z, 22); c.stroke(); }
       if (SEG) {
         c.strokeStyle = "#ff5bd7";
         for (const k in SEGS) {
           const [bx, by, bw, bh] = SEGS[k];
-          const cy = gy0 + (by + bh / 2) * sy;
-          const cx = gx + (bx + bw / 2) * sx + G.shear * (cy - gy1);
+          const [odx, ody] = (G.segOffsets && G.segOffsets[k]) || [0, 0];
+          const cy = gy0 + (by + bh / 2) * sy + ody;
+          const cx = col.x + (bx + bw / 2) * sx + col.tilt * (cy - gy1) + odx;
           const w = Math.max(2, bw * sx * 0.7), h = Math.max(2, bh * sy * 0.7);
           c.strokeRect((cx - w / 2) * z, 22 + (cy - h / 2) * z, w * z, h * z);
         }
@@ -134,12 +143,13 @@ function decode(m) {
   const span = Math.max(20, hi - lo);
   const sy = (gy1 - gy0) / 95.0, sx = G.glyphW / 65.0;
   let out = "";
-  for (const gx of cols(m.sign)) {
+  for (const col of cols(m.sign)) {
     const on = new Set();
     for (const k in SEGS) {
       const [bx, by, bw, bh] = SEGS[k];
-      const cy = gy0 + (by + bh / 2) * sy;
-      const cxx = gx + (bx + bw / 2) * sx + G.shear * (cy - gy1);
+      const [odx, ody] = (G.segOffsets && G.segOffsets[k]) || [0, 0];
+      const cy = gy0 + (by + bh / 2) * sy + ody;
+      const cxx = col.x + (bx + bw / 2) * sx + col.tilt * (cy - gy1) + odx;
       const w = Math.max(2, Math.floor(bw * sx * .7)), h = Math.max(2, Math.floor(bh * sy * .7));
       const x1 = Math.floor(cxx - w / 2), y1 = Math.floor(cy - h / 2);
       let s = 0, n = 0;
@@ -181,13 +191,13 @@ function field(obj, key, label, after) {
   const r = document.createElement("div"); r.className = "row";
   r.innerHTML = `<label>${label}</label>`;
   const i = document.createElement("input");
-  i.type = "number"; i.step = key === "shear" ? "0.002" : "1"; i.value = obj[key];
+  i.type = "number"; i.step = String(label).includes("tilt") ? "0.002" : "1"; i.value = obj[key];
   const set = v => { obj[key] = v; i.value = v; draw(); };
   i.oninput = () => set(parseFloat(i.value));
   i.onkeydown = e => {
     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
     e.preventDefault();
-    const st = key === "shear" ? 0.002 : (e.shiftKey ? 10 : 1);
+    const st = String(label).includes("tilt") ? 0.002 : (e.shiftKey ? 10 : 1);
     set(Math.round(((parseFloat(i.value) || 0) + (e.key === "ArrowUp" ? st : -st)) * 1000) / 1000);
   };
   r.appendChild(i);
@@ -206,7 +216,14 @@ function panel() {
     sh.appendChild(field(o, "v", i ? "row bottom" : "row top"));
   });
   sh.appendChild(field(G, "glyphW", "glyph w"));
-  sh.appendChild(field(G, "shear", "shear"));
+  // per-segment nudges, shared by every column
+  for (const k in SEGS) {
+    [0, 1].forEach(j => {
+      const o = { get v() { return (G.segOffsets[k] || [0, 0])[j]; },
+                  set v(n) { (G.segOffsets[k] = G.segOffsets[k] || [0, 0])[j] = n; } };
+      sh.appendChild(field(o, "v", `${k.replace(/_/g, " ").slice(0, 11)} ${j ? "dy" : "dx"}`));
+    });
+  }
 
   const cs = $("#cols"); cs.innerHTML = "";
   const sign = grp() === "-" ? "-" : "+";
@@ -214,13 +231,15 @@ function panel() {
   const arr = G.columns[sign];
   const names = ["M", "S1", "S2", "ms1", "ms2", "ms3"];
   arr.forEach((_, i) => {
-    const o = { get v() { return arr[i]; }, set v(n) { arr[i] = n; } };
-    cs.appendChild(field(o, "v", names[i], r => {
+    const t = { get v() { return arr[i].tilt; }, set v(n) { arr[i].tilt = n; } };
+    const o = { get v() { return arr[i].x; }, set v(n) { arr[i].x = n; } };
+    cs.appendChild(field(t, "v", names[i] + " tilt"));
+    cs.appendChild(field(o, "v", names[i] + " x", r => {
       for (const [txt, d] of [["←", -1], ["→", 1]]) {
         const b = document.createElement("button");
         b.textContent = txt; b.style.padding = "2px 7px";
         b.title = "shift this column and all after it";
-        b.onclick = () => { for (let j = i; j < arr.length; j++) arr[j] += d; panel(); draw(); };
+        b.onclick = () => { for (let j = i; j < arr.length; j++) arr[j].x += d; panel(); draw(); };
         r.appendChild(b);
       }
     }));

@@ -1,4 +1,6 @@
 {
+ "version": 2,
+ "note": "Ghost-delta digit geometry. Each COLUMN is {x, tilt}: x is the cell's left edge at the BOTTOM row, tilt is px of x per px of y (the italic lean), so the cell is a parallelogram with horizontal top/bottom and parallel tilted sides. segOffsets nudge every segment sample box, shared across all columns, relative to the cell. Positive and negative keep separate columns because '-' is narrower than '+' and shifts every digit after it. Edit at /deltagrid, score with tests/_hudtimes_check.py.",
  "roi": [
   523,
   306,
@@ -10,24 +12,100 @@
   42
  ],
  "glyphW": 20.4,
- "shear": -0.138,
+ "signBox": [
+  16,
+  26
+ ],
  "columns": {
   "+": [
-   40,
-   76,
-   102,
-   136,
-   160,
-   188
+   {
+    "x": 40,
+    "tilt": -0.138
+   },
+   {
+    "x": 76,
+    "tilt": -0.138
+   },
+   {
+    "x": 102,
+    "tilt": -0.138
+   },
+   {
+    "x": 136,
+    "tilt": -0.138
+   },
+   {
+    "x": 160,
+    "tilt": -0.138
+   },
+   {
+    "x": 188,
+    "tilt": -0.138
+   }
   ],
   "-": [
-   37,
-   73,
-   99,
-   133,
-   157,
-   185
+   {
+    "x": 37,
+    "tilt": -0.138
+   },
+   {
+    "x": 73,
+    "tilt": -0.138
+   },
+   {
+    "x": 99,
+    "tilt": -0.138
+   },
+   {
+    "x": 133,
+    "tilt": -0.138
+   },
+   {
+    "x": 157,
+    "tilt": -0.138
+   },
+   {
+    "x": 185,
+    "tilt": -0.138
+   }
   ]
  },
- "note": "Ghost-delta digit geometry. Positive and negative keep separate columns: the - glyph is narrower than +, so every digit after it sits further left. Edit at /deltagrid, score with tests/_hudtimes_check.py."
+ "segOffsets": {
+  "top_middle": [
+   0,
+   0
+  ],
+  "left_middle": [
+   0,
+   0
+  ],
+  "middle_middle": [
+   0,
+   0
+  ],
+  "right_middle": [
+   0,
+   0
+  ],
+  "left_bottom": [
+   0,
+   0
+  ],
+  "middle_bottom": [
+   0,
+   0
+  ],
+  "right_bottom": [
+   0,
+   0
+  ],
+  "middle_bottom_edge": [
+   0,
+   0
+  ],
+  "center": [
+   0,
+   0
+  ]
+ }
 }

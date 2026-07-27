@@ -30,6 +30,9 @@ are known from both result cards: 6/6 digits exact.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import cv2
 import numpy as np
 
@@ -93,14 +96,102 @@ def read_clock_time(frame) -> str | None:
     return C.read_clock(frame)
 
 
+_CFG_PATH = Path(__file__).resolve().parents[1] / "config" / "delta_grid.json"
+_CFG: dict = {}
+
+
+def grid() -> dict:
+    """Calibrated delta geometry (config/delta_grid.json, edited at /deltagrid).
+
+    Each column is `{x, tilt}`: `x` is the cell's left edge at the BOTTOM row,
+    `tilt` is px of x per px of y. A cell is therefore a PARALLELOGRAM —
+    horizontal top and bottom, parallel tilted sides — which is what an italic
+    7-segment glyph is. One global shear could not express a per-digit lean, and
+    the failures were all corner-segment confusions, exactly what a wrong lean
+    produces.
+
+    `segOffsets` nudges each of the nine segment sample boxes, shared across all
+    columns. Positive and negative keep separate columns: '-' is narrower than
+    '+', so every digit after it sits further left.
+
+    Falls back to the values measured off template 044 when the file is absent.
+    """
+    if not _CFG:
+        try:
+            _CFG.update(json.loads(_CFG_PATH.read_text(encoding="utf-8")))
+        except Exception:
+            _CFG.update({
+                "roi": [DELTA_X, DELTA_Y, DELTA_W, DELTA_H],
+                "glyphRows": [C.GLYPH_Y0 + DELTA_DY, C.GLYPH_Y1 + DELTA_DY],
+                "glyphW": C.GLYPH_W, "signBox": [SIGN_X, SIGN_W],
+                "columns": {
+                    "+": [{"x": v, "tilt": C.SHEAR} for v in DELTA_GLYPH_X],
+                    "-": [{"x": v + DELTA_DX_BY_SIGN["-"], "tilt": C.SHEAR}
+                          for v in DELTA_GLYPH_X]},
+                "segOffsets": {k: [0, 0] for k in C.SEGS},
+            })
+    return _CFG
+
+
+def reload_grid() -> dict:
+    """Re-read the config — the calibrator saves while the server is running."""
+    _CFG.clear()
+    return grid()
+
+
+def _delta_digit(gray, col: dict, dx: float, dy: float):
+    """Decode one glyph with the DELTA's own geometry.
+
+    Returns (digit, mismatch, confidence). Unlike clock._digit_at this takes the
+    lean per column and the shared per-segment offsets, so the sample boxes
+    follow the cell instead of assuming the clock's upright grid.
+    """
+    g = grid()
+    gy0, gy1 = g["glyphRows"]
+    sx, sy = g["glyphW"] / 65.0, (gy1 - gy0) / 95.0
+    offs = g.get("segOffsets") or {}
+    x0, tilt = col["x"], col.get("tilt", C.SHEAR)
+    on, conf = set(), 0.0
+    lo, hi = np.percentile(gray, 10), np.percentile(gray, 90)
+    span = max(20.0, hi - lo)
+    for name, (bx, by, bw, bh) in C.SEGS.items():
+        odx, ody = offs.get(name, (0, 0))
+        cy = gy0 + (by + bh / 2.0) * sy + dy + ody
+        # x is measured at the BOTTOM row, so the box slides by `tilt` for every
+        # row above it — the sample follows the glyph's lean
+        cx = x0 + (bx + bw / 2.0) * sx + tilt * (cy - gy1) + dx + odx
+        w = max(2, int(bw * sx * 0.7))
+        h = max(2, int(bh * sy * 0.7))
+        y1, x1 = int(cy - h / 2), int(cx - w / 2)
+        if y1 < 0 or x1 < 0 or y1 + h > gray.shape[0] or x1 + w > gray.shape[1]:
+            return None, 9, 0.0
+        v = (float(gray[y1:y1 + h, x1:x1 + w].mean()) - lo) / span
+        conf += abs(v - 0.45)
+        if v > 0.45:
+            on.add(name)
+    best, bestd, second = None, 10, 10
+    for d, pat in C.DIGITS.items():
+        dist = len(on ^ pat)
+        if dist < bestd:
+            best, bestd, second = d, dist, bestd
+        elif dist < second:
+            second = dist
+    if bestd > 1 or second - bestd < 1:
+        return None, bestd, 0.0
+    return best, bestd, conf
+
+
 def _read_sign(gray) -> str | None:
     """'+' (behind) has a vertical stroke through the cell centre; '-' (ahead)
     does not. Compare ink in a narrow vertical band against the horizontal bar
     that both share, so brightness and the colour pulse cancel out."""
-    x0, x1 = SIGN_X, SIGN_X + SIGN_W
+    g = grid()
+    sx0, sw = g.get("signBox", [SIGN_X, SIGN_W])
+    x0, x1 = int(sx0), int(sx0 + sw)
+    gy0, gy1 = g["glyphRows"]
     if x1 > gray.shape[1]:
         return None
-    cell = gray[C.GLYPH_Y0 + DELTA_DY:C.GLYPH_Y1 + DELTA_DY, x0:x1]
+    cell = gray[gy0:gy1, x0:x1]
     if cell.size == 0:
         return None
     lo, hi = np.percentile(cell, 10), np.percentile(cell, 90)
@@ -130,30 +221,30 @@ def read_delta(frame) -> dict | None:
     # legible (mid-pulse), calibrated alignment first — several (dx, dy) can
     # reach dist 0 on one frame and the search keeps the first minimum, so an
     # uncalibrated offset tried first silently wins those ties.
+    g = grid()
     sign = _read_sign(gray)
-    if sign:
-        dxs = (DELTA_DX_BY_SIGN[sign], DELTA_DX_BY_SIGN[sign] - 1,
-               DELTA_DX_BY_SIGN[sign] + 1)
-    else:
-        dxs = (0, -3, -1, 1, -2, -4)
-    for dy in (DELTA_DY, DELTA_DY + 1, DELTA_DY - 1, DELTA_DY + 2):
-        for dx in dxs:
-            digits, dist = [], 0
-            for gx in DELTA_GLYPH_X:
-                d, dd = C._digit_at(gray, gx, dx, dy)
-                if d is None:
-                    digits = None
-                    break
-                digits.append(d)
-                dist += dd
-            if digits is not None and (best is None or dist < best[1]):
-                best = (digits, dist)
+    # the sign selects the column set; when it is illegible mid-pulse, try both
+    for sg in ((sign,) if sign else ("+", "-")):
+        cols = g["columns"].get(sg) or g["columns"]["+"]
+        for dy in (0, 1, -1, 2):
+            for dx in (0, -1, 1):
+                digits, dist, conf = [], 0, 0.0
+                for col in cols:
+                    d, dd, cc = _delta_digit(gray, col, dx, dy)
+                    if d is None:
+                        digits = None
+                        break
+                    digits.append(d)
+                    dist += dd
+                    conf += cc
+                if digits is not None and (best is None or dist < best[1]):
+                    best = (digits, dist, sg)
     if best is None:
         return None
     d = best[0]
     if int(d[1]) > 5:                       # seconds tens cannot exceed 5
         return None
-    sign = sign or "+"
+    sign = sign or best[2]
     ms = (int(d[0]) * 60000 + int(d[1] + d[2]) * 1000 + int(d[3] + d[4] + d[5]))
     return {"ms": ms if sign == "+" else -ms, "sign": sign, "dist": best[1],
             "text": f"{sign}{d[0]}:{d[1]}{d[2]}.{d[3]}{d[4]}{d[5]}"}
