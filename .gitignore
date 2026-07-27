@@ -10,3 +10,4 @@ _*.log
 livetrial/config/storage.json
 
 livetrial/config/delta_grid.saved.json
+livetrial/runs/staff_splits.json

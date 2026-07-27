@@ -543,6 +543,8 @@ def make_handler(store: RunStore):
             elif path in ("/deltagrid", "/deltagrid.html"):
                 self._send(200, (DASH / "deltagrid.html").read_bytes(),
                            "text/html; charset=utf-8")
+            elif path == "/api/staffsplits":
+                self._send(200, json.dumps(_staff_splits()).encode(), "application/json")
             elif path == "/api/deltagrid":
                 gp = DASH.parent / "config" / "delta_grid.json"
                 self._send(200 if gp.is_file() else 404,
@@ -792,6 +794,24 @@ def main():
     ap.add_argument("--lan", action="store_true", help="also reachable on the local network (phone/tablet)")
     args = ap.parse_args()
     serve(RunStore(Path(args.runs_dir)), args.port, lan=args.lan)
+
+
+def _staff_splits() -> dict:
+    """Nintendo staff-ghost splits recovered so far, plus coverage toward 192.
+    The database has staff TOTALS for every entry but no splits; these come off
+    the ghost's own result card and only from runs PROVEN to be staff ghosts."""
+    try:
+        from livetrial import identity_matcher as _cam
+        from livetrial import staffsplits as _ss
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+    try:
+        res = _ss.scan(Path(__file__).resolve().parent / "runs", _cam._load_db())
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)}
+    doc = _ss.document(res["contributions"])
+    doc["conflicts"] = res["conflicts"]
+    return doc
 
 
 def _delta_segments() -> dict:
