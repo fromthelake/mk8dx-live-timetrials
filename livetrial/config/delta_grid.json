@@ -1,17 +1,17 @@
 {
- "version": 2,
- "note": "Ghost-delta digit geometry. Each COLUMN is {x, tilt}: x is the cell's left edge at the BOTTOM row, tilt is px of x per px of y (the italic lean), so the cell is a parallelogram with horizontal top/bottom and parallel tilted sides. segOffsets nudge every segment sample box, shared across all columns, relative to the cell. Positive and negative keep separate columns because '-' is narrower than '+' and shifts every digit after it. Edit at /deltagrid, score with tests/_hudtimes_check.py.",
+ "version": 3,
+ "note": "Ghost-delta digit geometry. Columns are {x, tilt}: x is the cell's left edge at the BOTTOM row, tilt is px of x per px of y, so a cell is a parallelogram. SEVEN segments (the database ships nine, but two appear in no digit pattern). One bar size, segLong x segShort, turned 90 degrees for the verticals. segOffsets nudges each segment, shared across columns. Edit at /deltagrid.",
  "roi": [
-  523,
-  306,
-  234,
-  48
+  540,
+  314,
+  198,
+  31
  ],
  "glyphRows": [
   9,
   42
  ],
- "glyphW": 20.4,
+ "glyphW": 22,
  "signBox": [
   16,
   26
@@ -79,19 +79,15 @@
    0,
    0
   ],
-  "middle_middle": [
-   0,
-   0
-  ],
   "right_middle": [
    0,
    0
   ],
-  "left_bottom": [
+  "center": [
    0,
    0
   ],
-  "middle_bottom": [
+  "left_bottom": [
    0,
    0
   ],
@@ -102,10 +98,8 @@
   "middle_bottom_edge": [
    0,
    0
-  ],
-  "center": [
-   0,
-   0
   ]
- }
+ },
+ "segLong": 10.0,
+ "segShort": 9.0
 }

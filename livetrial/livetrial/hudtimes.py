@@ -96,6 +96,25 @@ def read_clock_time(frame) -> str | None:
     return C.read_clock(frame)
 
 
+# A 7-segment glyph has SEVEN segments. `detection.sevenSegment` ships nine
+# boxes, but `middle_middle` and `middle_bottom` appear in no digit pattern —
+# drawing them made the calibrator look like an 8-segment display. Only the
+# seven the patterns actually use are modelled here.
+#
+# Each entry is the segment's CENTRE in the canonical 65x95 cell plus its
+# orientation. Size is shared: a horizontal bar is segLong x segShort and a
+# vertical is the same bar turned 90 degrees (segShort x segLong), which is what
+# a real 7-segment display is — one bar shape in two orientations.
+SEG7 = {
+    "top_middle":         (36.5, 12.5, "h"),
+    "left_middle":        (17.0, 28.5, "v"),
+    "right_middle":       (58.5, 28.5, "v"),
+    "center":             (36.5, 48.5, "h"),
+    "left_bottom":        (17.0, 68.5, "v"),
+    "right_bottom":       (59.0, 68.5, "v"),
+    "middle_bottom_edge": (36.5, 86.5, "h"),
+}
+
 _CFG_PATH = Path(__file__).resolve().parents[1] / "config" / "delta_grid.json"
 _CFG: dict = {}
 
@@ -128,7 +147,8 @@ def grid() -> dict:
                     "+": [{"x": v, "tilt": C.SHEAR} for v in DELTA_GLYPH_X],
                     "-": [{"x": v + DELTA_DX_BY_SIGN["-"], "tilt": C.SHEAR}
                           for v in DELTA_GLYPH_X]},
-                "segOffsets": {k: [0, 0] for k in C.SEGS},
+                "segLong": 20.0, "segShort": 10.0,
+                "segOffsets": {k: [0, 0] for k in SEG7},
             })
     return _CFG
 
@@ -150,18 +170,20 @@ def _delta_digit(gray, col: dict, dx: float, dy: float):
     gy0, gy1 = g["glyphRows"]
     sx, sy = g["glyphW"] / 65.0, (gy1 - gy0) / 95.0
     offs = g.get("segOffsets") or {}
+    sl, ss = g.get("segLong", 20.0), g.get("segShort", 10.0)
     x0, tilt = col["x"], col.get("tilt", C.SHEAR)
     on, conf = set(), 0.0
     lo, hi = np.percentile(gray, 10), np.percentile(gray, 90)
     span = max(20.0, hi - lo)
-    for name, (bx, by, bw, bh) in C.SEGS.items():
+    for name, (bcx, bcy, orient) in SEG7.items():
         odx, ody = offs.get(name, (0, 0))
-        cy = gy0 + (by + bh / 2.0) * sy + dy + ody
+        cy = gy0 + bcy * sy + dy + ody
         # x is measured at the BOTTOM row, so the box slides by `tilt` for every
         # row above it — the sample follows the glyph's lean
-        cx = x0 + (bx + bw / 2.0) * sx + tilt * (cy - gy1) + dx + odx
-        w = max(2, int(bw * sx * 0.7))
-        h = max(2, int(bh * sy * 0.7))
+        cx = x0 + bcx * sx + tilt * (cy - gy1) + dx + odx
+        # one bar shape, turned 90 degrees for the verticals
+        w = max(2, int((sl if orient == "h" else ss) * sx))
+        h = max(2, int((ss if orient == "h" else sl) * sy))
         y1, x1 = int(cy - h / 2), int(cx - w / 2)
         if y1 < 0 or x1 < 0 or y1 + h > gray.shape[0] or x1 + w > gray.shape[1]:
             return None, 9, 0.0

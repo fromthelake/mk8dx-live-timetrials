@@ -74,6 +74,19 @@ const grp = () => $("#grp").value;
 function cols(sign) { return G.columns[sign === "-" ? "-" : "+"]; }
 /* a cell is a PARALLELOGRAM: x is its left edge at the BOTTOM row, and it
    slides by `tilt` for every row above. Top and bottom stay horizontal. */
+/* ONE bar size for every segment, turned 90 degrees for the verticals — which
+   is what a real 7-segment display is. SEGS carries each segment's centre in the
+   canonical 65x95 cell plus its orientation. */
+function segBox(k, col, gy0, gy1, sx, sy) {
+  const [bcx, bcy, orient] = SEGS[k];
+  const [odx, ody] = (G.segOffsets && G.segOffsets[k]) || [0, 0];
+  const cy = gy0 + bcy * sy + ody;
+  const cx = col.x + bcx * sx + col.tilt * (cy - gy1) + odx;
+  return { cx, cy,
+           w: Math.max(2, (orient === "h" ? G.segLong : G.segShort) * sx),
+           h: Math.max(2, (orient === "h" ? G.segShort : G.segLong) * sy) };
+}
+
 function cellPath(c, col, gy0, gy1, w, z, yoff) {
   const xb = col.x, xt = col.x + col.tilt * (gy0 - gy1);
   c.beginPath();
@@ -111,12 +124,8 @@ function draw() {
       if (SEG) {
         c.strokeStyle = "#ff5bd7";
         for (const k in SEGS) {
-          const [bx, by, bw, bh] = SEGS[k];
-          const [odx, ody] = (G.segOffsets && G.segOffsets[k]) || [0, 0];
-          const cy = gy0 + (by + bh / 2) * sy + ody;
-          const cx = col.x + (bx + bw / 2) * sx + col.tilt * (cy - gy1) + odx;
-          const w = Math.max(2, bw * sx * 0.7), h = Math.max(2, bh * sy * 0.7);
-          c.strokeRect((cx - w / 2) * z, 22 + (cy - h / 2) * z, w * z, h * z);
+          const b = segBox(k, col, gy0, gy1, sx, sy);
+          c.strokeRect((b.cx - b.w / 2) * z, 22 + (b.cy - b.h / 2) * z, b.w * z, b.h * z);
         }
       }
     }
@@ -146,12 +155,9 @@ function decode(m) {
   for (const col of cols(m.sign)) {
     const on = new Set();
     for (const k in SEGS) {
-      const [bx, by, bw, bh] = SEGS[k];
-      const [odx, ody] = (G.segOffsets && G.segOffsets[k]) || [0, 0];
-      const cy = gy0 + (by + bh / 2) * sy + ody;
-      const cxx = col.x + (bx + bw / 2) * sx + col.tilt * (cy - gy1) + odx;
-      const w = Math.max(2, Math.floor(bw * sx * .7)), h = Math.max(2, Math.floor(bh * sy * .7));
-      const x1 = Math.floor(cxx - w / 2), y1 = Math.floor(cy - h / 2);
+      const b = segBox(k, col, gy0, gy1, sx, sy);
+      const w = Math.max(2, Math.floor(b.w)), h = Math.max(2, Math.floor(b.h));
+      const x1 = Math.floor(b.cx - w / 2), y1 = Math.floor(b.cy - h / 2);
       let s = 0, n = 0;
       for (let y = y1; y < y1 + h; y++) for (let x = x1; x < x1 + w; x++) {
         if (x < 0 || y < 0 || x >= rw || y >= rh) continue;
@@ -216,6 +222,8 @@ function panel() {
     sh.appendChild(field(o, "v", i ? "row bottom" : "row top"));
   });
   sh.appendChild(field(G, "glyphW", "glyph w"));
+  sh.appendChild(field(G, "segLong", "bar long"));
+  sh.appendChild(field(G, "segShort", "bar short"));
   // per-segment nudges, shared by every column
   for (const k in SEGS) {
     [0, 1].forEach(j => {

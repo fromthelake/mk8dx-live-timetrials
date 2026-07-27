@@ -8,3 +8,5 @@ livetrial/runs/
 # local session logs and per-machine settings
 _*.log
 livetrial/config/storage.json
+
+livetrial/config/delta_grid.saved.json

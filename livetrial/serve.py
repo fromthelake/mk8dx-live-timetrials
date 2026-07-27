@@ -801,7 +801,10 @@ def _delta_segments() -> dict:
         from livetrial import clock as _c
     except Exception:
         return {"segs": {}, "digits": {}}
-    return {"segs": {k: list(v) for k, v in _c.SEGS.items()},
+    from livetrial import hudtimes as _h
+    # the SEVEN the digit patterns actually use, as (centre_x, centre_y,
+    # orientation) in the canonical cell — not the nine boxes the database ships
+    return {"segs": {k: list(v) for k, v in _h.SEG7.items()},
             "digits": {d: sorted(p) for d, p in _c.DIGITS.items()}}
 
 
