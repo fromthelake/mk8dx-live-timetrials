@@ -125,6 +125,9 @@
   .sesshead { color: var(--ink-muted); font-size: 11.5px; text-transform: uppercase; font-weight: 700;
               letter-spacing: .07em; margin: 10px 2px 0; display: flex; align-items: center; gap: 8px; }
   .sesshead::after { content: ""; flex: 1; height: 1px; background: var(--grid); }
+  .sesshead .recap { text-transform: none; letter-spacing: 0; font-weight: 650;
+                     color: var(--ink-2); white-space: nowrap; overflow: hidden;
+                     text-overflow: ellipsis; }
   .runcard { background: var(--tile); border: 1px solid var(--border); border-radius: 12px;
              padding: 9px 11px; cursor: pointer; display: flex; gap: 10px; align-items: center;
              position: relative; transition: transform .12s, box-shadow .12s, border-color .12s; }
@@ -205,6 +208,103 @@
   .hero .medal { font-size: 34px; animation: pop .5s ease-out; }
   @keyframes pop { 0% { transform: scale(.3); } 70% { transform: scale(1.2); } 100% { transform: scale(1); } }
   .recap { margin-top: 13px; color: var(--ink-2); font-size: 13.5px; border-top: 1px solid var(--grid); padding-top: 11px; }
+
+  /* ---- cups & tracks overview ---- */
+  .cupgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+             gap: 12px; margin-top: 14px; }
+  .cupcard { background: var(--tile); border: 1px solid var(--border); border-radius: 14px;
+             padding: 10px 12px 8px; }
+  .cupcard header { display: flex; align-items: center; gap: 8px; margin-bottom: 7px;
+                    padding-bottom: 7px; border-bottom: 1px solid var(--grid); }
+  .cupcard header b { font-size: 14px; }
+  .cupcard header .cnt { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--ink-muted);
+                         font-variant-numeric: tabular-nums; }
+  .cupic.big { height: 26px; }
+  .ctrack { display: flex; align-items: center; gap: 8px; padding: 4px 2px; font-size: 13px;
+            border-radius: 8px; }
+  .ctrack img { width: 34px; height: 20px; object-fit: cover; border-radius: 4px; }
+  .ctrack i { width: 34px; height: 20px; border-radius: 4px; background: var(--grid); display: inline-block; }
+  .ctrack .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ctrack .tm { font-variant-numeric: tabular-nums; font-weight: 700; }
+  .ctrack.none { opacity: .5; }
+  .ctrack.has .tm { color: var(--player); }
+  .ctrack.rec { background: color-mix(in srgb, var(--gold) 14%, transparent); }
+  .ctrack .recdot { color: var(--gold); font-size: 13px; }
+
+  /* ---- storage ---- */
+  .stwarn { border-radius: 12px; padding: 10px 13px; margin-top: 10px; font-size: 13.5px;
+            border: 1px solid var(--border); background: var(--tile); }
+  .stwarn.warn { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 12%, transparent); }
+  .stwarn.alert { border-color: var(--bad-text); background: color-mix(in srgb, var(--bad-text) 12%, transparent);
+                  font-weight: 650; }
+  .card { background: var(--tile); border: 1px solid var(--border); border-radius: 14px;
+          padding: 12px 14px; margin-top: 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 13.5px; color: var(--ink-2); }
+  .bar { height: 12px; border-radius: 8px; background: var(--grid); overflow: hidden; }
+  .bar .fill { height: 100%; background: var(--player); transition: width .3s ease; }
+  .bar .fill.over { background: var(--bad-text); }
+  .barlab { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12.5px;
+            font-variant-numeric: tabular-nums; font-weight: 650; }
+  .barlab .pct { margin-left: 6px; color: var(--player); }
+  .caplab { margin-top: 4px; font-size: 12.5px; font-weight: 650; color: var(--ink-2);
+            font-variant-numeric: tabular-nums; }
+  .setgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px 16px; }
+  .setgrid label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px;
+                   color: var(--ink-2); font-weight: 600; }
+  .setgrid .hint { font-size: 11px; font-weight: 600; color: var(--ink-muted); }
+  .setgrid select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+                    background: var(--bg); color: var(--ink); font: inherit; }
+  table.reqtab { width: 100%; border-collapse: collapse; font-size: 12.5px;
+                 font-variant-numeric: tabular-nums; }
+  table.reqtab th { text-align: right; color: var(--ink-muted); font-weight: 700; padding: 3px 8px;
+                    border-bottom: 1px solid var(--grid); }
+  table.reqtab th:first-child, table.reqtab td:first-child { text-align: left; }
+  table.reqtab td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--grid); }
+  table.reqtab tr.cur td { background: var(--tile-2); font-weight: 750; }
+  table.reqtab .tag { font-style: normal; font-size: 9.5px; font-weight: 800; padding: 1px 5px;
+                      border-radius: 999px; background: var(--player); color: var(--chip-ink); }
+  .setgrid label.chk { flex-direction: row; align-items: center; gap: 8px; }
+  .setgrid input[type=number] { width: 100%; padding: 6px 8px; border-radius: 8px;
+                                border: 1px solid var(--border); background: var(--bg);
+                                color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; }
+  .setgrid .acts { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 4px; }
+  .setgrid .acts button { padding: 7px 14px; border-radius: 9px; border: 1px solid var(--border);
+                          background: var(--tile-2); color: var(--ink); font: inherit;
+                          font-weight: 700; cursor: pointer; }
+  .setgrid .acts button.danger { border-color: var(--bad-text); color: var(--bad-text); }
+  .setgrid .acts button:hover { transform: translateY(-1px); }
+  .strow { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 12.5px;
+           border-bottom: 1px solid var(--grid); }
+  .strow:last-child { border-bottom: 0; }
+  .strow .f { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+              font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .strow .b { font-variant-numeric: tabular-nums; font-weight: 700; }
+  .strow .tag { font-style: normal; font-size: 10.5px; font-weight: 800; padding: 2px 6px;
+                border-radius: 999px; background: var(--grid); color: var(--ink-2); margin-right: 4px; }
+  .strow .tag.record { background: var(--gold); color: var(--chip-ink); }
+  .strow .tag.best { background: var(--player); color: var(--chip-ink); }
+  .strow .tag.pinned { background: var(--ink-muted); color: var(--chip-ink); }
+  .pinbtn { padding: 3px 9px; border-radius: 8px; border: 1px solid var(--border);
+            background: var(--tile-2); color: var(--ink-2); font: inherit; font-size: 11.5px;
+            font-weight: 700; cursor: pointer; }
+  .viewtabs button.warnpulse { border-color: var(--gold); color: var(--gold); }
+
+  .segs { display: flex; gap: 6px; }
+  .segs button { background: var(--tile-2); border: 1px solid var(--border); color: var(--ink-2);
+                 border-radius: 9px; padding: 5px 12px; font: inherit; font-size: 12.5px;
+                 font-weight: 700; cursor: pointer; }
+  .segs button.on { background: var(--player); color: var(--chip-ink); border-color: transparent; }
+  .wrcombo { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12.5px; }
+  .wrcombo img { height: 26px; }
+  .wrcombo a { color: var(--player); font-weight: 700; text-decoration: none; }
+  table.goaltab { width: 100%; border-collapse: collapse; font-size: 13px;
+                  font-variant-numeric: tabular-nums; }
+  table.goaltab th { text-align: right; color: var(--ink-muted); font-weight: 700; padding: 4px 8px;
+                     border-bottom: 1px solid var(--grid); }
+  table.goaltab th:first-child, table.goaltab td:first-child { text-align: left; }
+  table.goaltab td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--grid); }
+  table.goaltab tr.beat td { background: color-mix(in srgb, var(--good-text) 12%, transparent); }
+  table.goaltab .cupic { height: 16px; vertical-align: -3px; margin-right: 4px; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; margin-top: 14px; }
   .tile { background: var(--tile); border: 1px solid var(--border); border-radius: 12px; padding: 10px 13px; }
   .tile .k { font-size: 12px; color: var(--ink-2); font-weight: 600; }
@@ -445,6 +545,11 @@
     <button id="lang-nl">NL</button><button id="lang-en">EN</button>
   </span>
   <button class="hbtn" id="expertbtn"></button>
+  <a class="hbtn" href="api/export.csv" download="livetrial.csv" title="CSV">⬇ CSV</a>
+  <a class="hbtn" href="api/export.json" download="livetrial-rivals.json" id="expjson"></a>
+  <label class="hbtn" id="implbl"><input type="file" accept="application/json" style="display:none"
+    onchange="if(this.files[0])loadRival(this.files[0])"></label>
+  <a class="hbtn" href="overlay" target="_blank" rel="noopener" id="ovbtn"></a>
   <button class="hbtn" id="themebtn" title="Licht/donker">🌙</button>
 </header>
 <div id="livewrap"></div>
@@ -453,6 +558,9 @@
     <div class="viewtabs">
       <button id="tab-runs" onclick="VIEW='runs';render()"></button>
       <button id="tab-tracks" onclick="VIEW='tracks';render()"></button>
+      <button id="tab-cups" onclick="VIEW='cups';render()"></button>
+      <button id="tab-goals" onclick="VIEW='goals';render()"></button>
+      <button id="tab-storage" onclick="VIEW='storage';loadStorage()"></button>
     </div>
     <div class="filters" id="filters"></div>
     <div class="runlist" id="runlist"></div>
@@ -465,7 +573,38 @@
 /* =============== i18n =============== */
 const STR = {
   nl: {
-    runs: "Runs", tracks: "Banen", onlyFinished: "alleen gefinisht", showArchived: "toon gearchiveerd",
+    stLang: "Taal van je Switch", stLangAuto: "automatisch (alle talen)",
+    stLangHint: "Het resultaatscherm toont namen in de taal van je console. "
+      + "Die instellen maakt het herkennen van personagenamen betrouwbaarder.",
+    goals: "Doelen", nsc: "zonder shortcut", sc: "met shortcut", category: "Categorie",
+    analytics: "Analyse", aMedian: "Mediaan", aConsistency: "Consistentie", aSpread: "spreiding",
+    thisRun: "deze run", yourBest: "jouw beste", lost: "verlies", track: "Baan",
+    gHasTime: "Banen met tijd", gStaff: "Nintendo-ghost verslagen", gNearWr: "Binnen 3s van WR",
+    exportCsv: "CSV", exportJson: "Deel-export", importRival: "Rivaal laden", rival: "Rivaal",
+    pkg: "Bewijspakket", vertical: "Verticale clip (9:16)", overlay: "OBS-overlay",
+    recap: "Sessie-overzicht", wrCombo: "WR-combo", wrVideo: "video",
+    runs: "Runs", tracks: "Banen", cups: "Bekers", storage: "Opslag",
+    onlyFinished: "alleen gefinisht", showArchived: "toon gearchiveerd",
+    stTitle: "Opslag & opnames", stUsed: "Gebruikt door clips", stFree: "Vrij op schijf",
+    stClips: "Clips", stSessions: "Sessies", stProtected: "Beschermd", stFreeable: "Op te ruimen",
+    stBudget: "Maximale totale grootte (GB)", stKeepLatest: "Bewaar laatste X opnames",
+    stKeepRecords: "Bewaar clip bij nieuw record (per baan)", stKeepBest: "Bewaar snelste run (per baan)",
+    stMinFree: "Waarschuw onder (GB vrij)", stAuto: "Automatisch opruimen",
+    stPause: "Stop opnemen bij weinig ruimte", stCleanup: "Nu opruimen",
+    stDry: "Toon wat verwijderd wordt", stNothing: "Niets op te ruimen — alles past binnen het budget.",
+    stCapacity: "Ruimte over", stPerRun: "per run", stPerHour: "per uur",
+    stRecommend: (mn, rec, n) => `${n} banen: min. ${mn} GB (1 beste run per baan), aanbevolen ${rec} GB`,
+    stRes: "Opnameresolutie", stResSource: "zoals capture card", stResHint: "720p is het minimum",
+    stRecVideo: "Video's opnemen", stStills: "Eindschermen",
+    stNoVideo: "Video-opname staat uit — alleen het eindscherm van elke run wordt bewaard.",
+    endscreen: "Eindscherm", stillOnly: "de video is opgeruimd — het eindscherm blijft bewaard",
+    stReqTitle: (n, s) => `Benodigde ruimte voor alle ${n} banen (gem. clip ${s} s)`,
+    stReqMin: "minimum", stReqRec: "aanbevolen",
+    stReqNote: "Clipduur uit de Nintendo-ghosttijden +10% voor een menselijke rijder, plus 15 s pre-roll en 25 s resultaatscherm. Minimum = 1 beste run per baan + 15 extra clips.",
+    stFits: (n, h) => `nog ~${n} runs (~${h} uur) tot vol`,
+    stStored: "Opgenomen", stWillDelete: n => `${n} clip(s) worden verwijderd`, stPin: "Vastzetten", stUnpin: "Losmaken",
+    stReasons: { pinned: "vastgezet", record: "nieuw record", best: "snelste", latest: "recent" },
+    cupsTitle: "Bekers & banen", cupsDone: "met tijd", cupsRecord: "record", cupsNone: "nog geen tijd",
     expert: "expert", finished: "gefinisht", aborted: "gestopt",
     won: "gewonnen", lost: "verloren", record: "record!", unknownTrack: "Onbekende baan",
     playerTotal: "Totaaltijd", ghostTotal: "Ghost-tijd", coins: "Munten", mushrooms: "Paddenstoelen",
@@ -478,11 +617,13 @@ const STR = {
     resultSkippedNote: "De finish is gehaald! Maar het resultaatscherm was te kort in beeld om tijden en setups te lezen — laat het na de finish een paar seconden staan.",
     abortedReason: { hud_lost: "de race werd verlaten of gereset", restart: "de race werd herstart",
                      menu_gate: "er werd teruggegaan naar het menu", countdown_vanished: "de start ging niet door",
-                     video_end: "het beeld stopte tijdens de race", result_skipped: "" },
+                     video_end: "het beeld stopte tijdens de race", result_skipped: "",
+                     lost_track: "het beeld werd onherkenbaar tijdens de race" },
     ev: { go: "GO! — race gestart", finish: "Finish — resultaatscherm", coin: "Munt",
           lap: "Ronde", mushrooms: "Paddenstoel gebruikt", mushroom_use_3to2: "1e paddenstoel",
           mushroom_use_2to1: "2e paddenstoel", mushroom_use_1to0_ring_exit: "Laatste paddenstoel",
-          banner_won: "Ghost verslagen 🏅", banner_lost: "Verloren van ghost", banner_new_record: "NIEUW RECORD 🏆" },
+          banner_won: "Ghost verslagen 🏅", banner_lost: "Verloren van ghost", banner_new_record: "NIEUW RECORD 🏆",
+          deltaAhead: "voor op de ghost", deltaBehind: "achter op de ghost" },
     recapWin: (c, m, d) => `Je pakte ${c} munten, gebruikte ${m} paddenstoel${m === 1 ? "" : "en"} en was ${d} sneller dan je ghost. 🎉`,
     recapLose: (c, m, d) => `Je pakte ${c} munten, gebruikte ${m} paddenstoel${m === 1 ? "" : "en"} en kwam ${d} tekort op je ghost.`,
     recapSolo: (c, m) => `Je pakte ${c} munten en gebruikte ${m} paddenstoel${m === 1 ? "" : "en"}.`,
@@ -532,7 +673,38 @@ const STR = {
     },
   },
   en: {
-    runs: "Runs", tracks: "Tracks", onlyFinished: "finished only", showArchived: "show archived",
+    stLang: "Switch language", stLangAuto: "automatic (all languages)",
+    stLangHint: "The result screen prints names in your console's language. "
+      + "Setting it makes character-name reads more reliable.",
+    goals: "Goals", nsc: "no shortcut", sc: "shortcut", category: "Category",
+    analytics: "Analytics", aMedian: "Median", aConsistency: "Consistency", aSpread: "spread",
+    thisRun: "this run", yourBest: "your best", lost: "lost", track: "Track",
+    gHasTime: "Courses with a time", gStaff: "Staff ghost beaten", gNearWr: "Within 3s of WR",
+    exportCsv: "CSV", exportJson: "Share export", importRival: "Load rival", rival: "Rival",
+    pkg: "Proof package", vertical: "Vertical clip (9:16)", overlay: "OBS overlay",
+    recap: "Session recap", wrCombo: "WR combo", wrVideo: "video",
+    runs: "Runs", tracks: "Tracks", cups: "Cups", storage: "Storage",
+    onlyFinished: "finished only", showArchived: "show archived",
+    stTitle: "Storage & recordings", stUsed: "Used by clips", stFree: "Free on disk",
+    stClips: "Clips", stSessions: "Sessions", stProtected: "Protected", stFreeable: "Reclaimable",
+    stBudget: "Max total size (GB)", stKeepLatest: "Keep latest X recordings",
+    stKeepRecords: "Keep the new-record clip (per track)", stKeepBest: "Keep the fastest run (per track)",
+    stMinFree: "Warn below (GB free)", stAuto: "Clean up automatically",
+    stPause: "Stop recording when space is low", stCleanup: "Clean up now",
+    stDry: "Preview what gets deleted", stNothing: "Nothing to clean up — everything fits the budget.",
+    stCapacity: "Room left", stPerRun: "per run", stPerHour: "per hour",
+    stRecommend: (mn, rec, n) => `${n} courses: min ${mn} GB (one best run each), recommended ${rec} GB`,
+    stRes: "Recording resolution", stResSource: "as captured", stResHint: "720p is the minimum",
+    stRecVideo: "Record videos", stStills: "End screens",
+    stNoVideo: "Video recording is off — only each run's end screen is kept.",
+    endscreen: "End screen", stillOnly: "the video was cleaned up — the end screen is kept",
+    stReqTitle: (n, s) => `Space needed for all ${n} courses (avg clip ${s} s)`,
+    stReqMin: "minimum", stReqRec: "recommended",
+    stReqNote: "Clip length from the Nintendo staff-ghost times +10% for a human driver, plus 15 s pre-roll and 25 s result screen. Minimum = one best run per course + 15 spare clips.",
+    stFits: (n, h) => `~${n} more runs (~${h} h) until full`,
+    stStored: "Recorded", stWillDelete: n => `${n} clip(s) would be deleted`, stPin: "Pin", stUnpin: "Unpin",
+    stReasons: { pinned: "pinned", record: "new record", best: "fastest", latest: "recent" },
+    cupsTitle: "Cups & tracks", cupsDone: "have a time", cupsRecord: "record", cupsNone: "no time yet",
     expert: "expert", finished: "finished", aborted: "stopped",
     won: "won", lost: "lost", record: "record!", unknownTrack: "Unknown track",
     playerTotal: "Total time", ghostTotal: "Ghost time", coins: "Coins", mushrooms: "Mushrooms",
@@ -545,11 +717,13 @@ const STR = {
     resultSkippedNote: "You crossed the finish line! But the result screen was gone too quickly to read times and setups — leave it up a few seconds after finishing.",
     abortedReason: { hud_lost: "the race was quit or reset", restart: "the race was restarted",
                      menu_gate: "returned to the menus", countdown_vanished: "the start never happened",
-                     video_end: "the feed stopped mid-race", result_skipped: "" },
+                     video_end: "the feed stopped mid-race", result_skipped: "",
+                     lost_track: "the feed became unrecognisable mid-race" },
     ev: { go: "GO! — race started", finish: "Finish — result screen", coin: "Coin",
           lap: "Lap", mushrooms: "Mushroom used", mushroom_use_3to2: "1st mushroom",
           mushroom_use_2to1: "2nd mushroom", mushroom_use_1to0_ring_exit: "Last mushroom",
-          banner_won: "Ghost beaten 🏅", banner_lost: "Lost to ghost", banner_new_record: "NEW RECORD 🏆" },
+          banner_won: "Ghost beaten 🏅", banner_lost: "Lost to ghost", banner_new_record: "NEW RECORD 🏆",
+          deltaAhead: "ahead of the ghost", deltaBehind: "behind the ghost" },
     recapWin: (c, m, d) => `You grabbed ${c} coins, used ${m} mushroom${m === 1 ? "" : "s"} and beat your ghost by ${d}. 🎉`,
     recapLose: (c, m, d) => `You grabbed ${c} coins, used ${m} mushroom${m === 1 ? "" : "s"} and finished ${d} behind your ghost.`,
     recapSolo: (c, m) => `You grabbed ${c} coins and used ${m} mushroom${m === 1 ? "" : "s"}.`,
@@ -631,6 +805,8 @@ const timeLabel = ts => ts ? new Date(ts * 1000).toLocaleTimeString(LANG === "nl
 
 /* =============== data =============== */
 let DATA = { runs: [] }, META = null, SELKEY = null, VIEW = "runs";
+let GOALCC = localStorage.getItem("lt-goalcc") || "150";
+let GOALCAT = localStorage.getItem("lt-goalcat") || "nsc";
 let FILT = { finishedOnly: false, showArchived: false };
 let LAST_SNAP = "", FORCE_RENDER = false, LAST_DETAIL_KEY = "";
 const A = p => p ? "assets/" + p : null;
@@ -756,10 +932,21 @@ function chrome() {
   eb.textContent = "⚙ " + T("expert");
   eb.className = "hbtn" + (EXPERT ? " on" : "");
   document.getElementById("themebtn").textContent = isDark() ? "☀️" : "🌙";
+  document.getElementById("expjson").textContent = "⬇ " + T("exportJson");
+  document.getElementById("implbl").firstChild.textContent = "⬆ " + T("importRival") +
+    (RIVAL ? " ✓" : "");
+  document.getElementById("ovbtn").textContent = "📺 " + T("overlay");
   document.getElementById("tab-runs").textContent = T("runs");
   document.getElementById("tab-runs").className = VIEW === "runs" ? "on" : "";
   document.getElementById("tab-tracks").textContent = T("tracks");
   document.getElementById("tab-tracks").className = VIEW === "tracks" ? "on" : "";
+  document.getElementById("tab-goals").textContent = T("goals");
+  document.getElementById("tab-goals").className = VIEW === "goals" ? "on" : "";
+  document.getElementById("tab-cups").textContent = T("cups");
+  document.getElementById("tab-cups").className = VIEW === "cups" ? "on" : "";
+  const sb = document.getElementById("tab-storage");
+  sb.textContent = T("storage") + (storageBadge() || "");
+  sb.className = VIEW === "storage" ? "on" : (storageBadge() ? "warnpulse" : "");
   document.getElementById("filters").innerHTML = VIEW !== "runs" ? "" : `
     <label><input type="checkbox" ${FILT.finishedOnly ? "checked" : ""}
       onchange="FILT.finishedOnly=this.checked;render()">${T("onlyFinished")}</label>
@@ -791,6 +978,28 @@ async function toggleArchive(key) {
   load();
 }
 // one delegated listener: no JSON inside HTML attributes (quote-safe)
+document.getElementById("detail").addEventListener("click", async ev => {
+  const pb = ev.target.closest("[data-pin]");
+  if (pb) { ev.stopPropagation(); togglePin(pb.dataset.pin); return; }
+  const cb = ev.target.closest("[data-cat]");
+  if (cb) {
+    ev.stopPropagation();
+    try { await fetch(`api/category?key=${encodeURIComponent(cb.dataset.cat)}&value=${cb.dataset.catval}`); }
+    catch (e) {}
+    FORCE_RENDER = true; load(); return;
+  }
+  const vb = ev.target.closest("[data-vert]");
+  if (vb) {
+    ev.stopPropagation();
+    const old = vb.textContent; vb.textContent = "…";
+    try {
+      const r = await (await fetch("api/export/vertical?file=" + encodeURIComponent(vb.dataset.vert))).json();
+      vb.textContent = r.ok ? "✓ " + r.file.split("/").pop() : "✗";
+      if (r.ok) window.open("runs/" + r.file, "_blank");
+    } catch (e) { vb.textContent = "✗"; }
+    setTimeout(() => { vb.textContent = old; }, 4000);
+  }
+});
 document.getElementById("runlist").addEventListener("click", ev => {
   const ab = ev.target.closest("[data-arch]");
   if (ab) { ev.stopPropagation(); toggleArchive(ab.dataset.arch); return; }
@@ -808,7 +1017,23 @@ function render() {
   chrome();
   const list = document.getElementById("runlist");
   if (VIEW === "tracks") { list.innerHTML = tracksListHtml(); }
+  else if (VIEW === "cups" || VIEW === "goals") { list.innerHTML = ""; }
+  else if (VIEW === "storage") { list.innerHTML = ""; }
   else { list.innerHTML = runsListHtml(); }
+  if (VIEW === "cups") {
+    document.getElementById("detail").innerHTML = cupsHtml();
+    LAST_DETAIL_KEY = "cups|" + LANG; return;
+  }
+  if (VIEW === "goals") {
+    document.getElementById("detail").innerHTML = goalsHtml();
+    LAST_DETAIL_KEY = "goals|" + LANG + GOALCC + GOALCAT + (RIVAL ? "r" : "");
+    localStorage.setItem("lt-goalcc", GOALCC); localStorage.setItem("lt-goalcat", GOALCAT);
+    return;
+  }
+  if (VIEW === "storage") {
+    document.getElementById("detail").innerHTML = storageHtml();
+    LAST_DETAIL_KEY = "storage|" + LANG + "|" + JSON.stringify(STORAGE && STORAGE.totals || {}); return;
+  }
   const r = selectedRun();
   if (r) SELKEY = runKey(r);
   // Rebuild the detail panel only when the SELECTED run's data (or selection/
@@ -818,6 +1043,7 @@ function render() {
   // text selection. The left list still rebuilds every render (it's cheap).
   const detailKey = r
     ? [runKey(r), VIEW, LANG, EXPERT ? 1 : 0, (r.events || []).length, r.clipFile || "",
+       r.endscreenFile || "",
        JSON.stringify(r.results || {}), JSON.stringify(r.identity || {})].join("|")
     : "empty|" + LANG;
   if (detailKey !== LAST_DETAIL_KEY || FORCE_RENDER) {
@@ -827,13 +1053,51 @@ function render() {
   }
 }
 
+/* capturedAt is the SESSION's clock, so every run in one recording shares it to
+   the microsecond; ordering on it alone makes sibling runs mutually "not
+   earlier" and no PB is ever credited within a session. The run index breaks
+   the tie — it is monotonic within a report by construction. */
+const runOrd = r => [r.capturedAt || 0, r.run || 0];
+const before = (a, b) => a[0] !== b[0] ? a[0] < b[0] : a[1] < b[1];
+
+/* One line per session day. A PB here means "beat everything recorded on that
+   track/cc/category BEFORE this run" — comparing against the all-time best would
+   credit only the last run of a session that improved five times. */
+function recapHtml(runs, day) {
+  const mine = runs.filter(r => dayLabel(r.capturedAt) === day && !r.archived);
+  if (!mine.length) return "";
+  const done = mine.filter(r => !r.aborted && ((r.results || {}).player || {}).totalMs != null);
+  let pbs = 0, gain = 0;
+  for (const r of done) {
+    const tid = trackId(r), cc = (r.context || {}).cc, cat = catOf(r);
+    const t = r.results.player.totalMs;
+    // every earlier attempt, session or not — capturedAt is the ordering
+    const prior = DATA.runs.filter(x => !x.aborted && !x.archived && trackId(x) === tid
+      && ((x.context || {}).cc) === cc && catOf(x) === cat
+      && before(runOrd(x), runOrd(r)) && ((x.results || {}).player || {}).totalMs != null)
+      .map(x => x.results.player.totalMs);
+    if (!prior.length) continue;
+    const was = Math.min(...prior);
+    if (t < was) { pbs++; gain += was - t; }
+  }
+  const drive = done.reduce((a, r) => a + (r.results.player.totalMs || 0), 0);
+  const bits = [`${mine.length} ${T("attempts").toLowerCase()}`,
+                `${done.length}/${mine.length} ${T("finished").toLowerCase()}`];
+  if (pbs) bits.push(`🏅 ${pbs} PB${pbs > 1 ? "s" : ""} (${fmtDs(-gain)})`);
+  if (drive) bits.push(`⏱ ${fmtT(drive)}`);
+  return `<span class="recap">${bits.join(" · ")}</span>`;
+}
+
 function runsListHtml() {
   const runs = visibleRuns();
   if (!runs.length) return `<div class="empty">${T("noRuns")}</div>`;
   let html = "", lastDay = null;
   for (const r of runs) {
     const day = dayLabel(r.capturedAt);
-    if (day !== lastDay) { html += `<div class="sesshead">${esc(day)}</div>`; lastDay = day; }
+    if (day !== lastDay) {
+      html += `<div class="sesshead">${esc(day)}${recapHtml(runs, day)}</div>`;
+      lastDay = day;
+    }
     const [cls, txt] = outcome(r);
     const total = ((r.results || {}).player || {}).totalMs;
     const th = trackIcon(r);
@@ -859,6 +1123,344 @@ function runsListHtml() {
   return html;
 }
 
+/* =============== competitive analytics =============== */
+/* Shortcut vs no-shortcut is a different EVENT, not a variation: aggregating
+   them together would call an SC run your PB on an NSC board. Every aggregate
+   below is keyed by track|cc|category. */
+const CATS = ["nsc", "sc"];
+const catOf = r => r.category || "nsc";
+
+function stats(vals) {
+  if (!vals.length) return null;
+  const v = [...vals].sort((a, b) => a - b);
+  const mean = v.reduce((a, b) => a + b, 0) / v.length;
+  const sd = Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / v.length);
+  return { n: v.length, best: v[0], median: v[Math.floor(v.length / 2)], worst: v[v.length - 1],
+           mean, sd, spread: v[v.length - 1] - v[0] };
+}
+
+/* per-lap consistency + where the time goes vs your own best lap */
+function lapStats(runs, n) {
+  const cols = Array.from({ length: n }, () => []);
+  for (const r of runs) {
+    const l = ((r.results || {}).player || {}).lapTimesMs;
+    if (l && l.length === n && l.every(v => v != null)) l.forEach((v, i) => cols[i].push(v));
+  }
+  return cols.map(c => stats(c)).filter(Boolean);
+}
+
+/* gap to the ghost per lap — exact, from both owners' result cards (the in-race
+   HUD delta only gives the sign, and only while you are driving) */
+function ghostSplits(r) {
+  const p = ((r.results || {}).player || {}).lapTimesMs;
+  const g = ((r.results || {}).ghost || {}).lapTimesMs;
+  if (!p || !g || p.length !== g.length || p.some(v => v == null) || g.some(v => v == null)) return null;
+  let cum = 0;
+  return p.map((v, i) => { cum += v - g[i]; return { lap: i + 1, d: v - g[i], cum }; });
+}
+
+function analyticsPanel(r) {
+  const tid = trackId(r), cc = (r.context || {}).cc, cat = catOf(r);
+  const p = (r.results || {}).player;
+  if (!tid || !p || p.totalMs == null) return "";
+  const peers = DATA.runs.filter(x => !x.aborted && !x.archived && trackId(x) === tid
+    && ((x.context || {}).cc) === cc && catOf(x) === cat
+    && ((x.results || {}).player || {}).totalMs != null);
+  const st = stats(peers.map(x => x.results.player.totalMs));
+  const ls = lapStats(peers, r.lapCount);
+  const gs = ghostSplits(r);
+  if (!st) return "";
+  const theo = ls.length === r.lapCount ? ls.reduce((a, s) => a + s.best, 0) : null;
+  let h = `<div class="panel"><h2>📊 ${T("analytics")} <span class="dim">${T(cat)}</span></h2>
+    <div class="tiles">
+      <div class="tile"><div class="k">${T("attempts")}</div><div class="v">${st.n}</div></div>
+      <div class="tile"><div class="k">${T("personalBest")}</div><div class="v">${fmtT(st.best)}</div></div>
+      <div class="tile"><div class="k">${T("aMedian")}</div><div class="v">${fmtT(st.median)}</div></div>
+      <div class="tile"><div class="k">${T("aConsistency")}</div><div class="v">±${(st.sd / 1000).toFixed(2)}s</div></div>
+      ${theo != null ? `<div class="tile"><div class="k">${T("theoBest")}</div><div class="v">${fmtT(theo)}
+        <span class="of">${fmtDs(theo - st.best)}</span></div></div>` : ""}
+    </div>`;
+  if (ls.length === r.lapCount) {
+    h += `<table class="laps" style="margin-top:10px"><tr><th>${T("lap")}</th><th>${T("thisRun")}</th>
+      <th>${T("yourBest")}</th><th>${T("lost")}</th><th>${T("aSpread")}</th>${gs ? `<th>${T("vsGhost")}</th>` : ""}</tr>`;
+    ls.forEach((s, i) => {
+      const mine = (p.lapTimesMs || [])[i];
+      h += `<tr><td>${i + 1}</td><td>${mine != null ? fmtT(mine) : "—"}</td><td>${fmtT(s.best)}</td>
+        <td class="${mine != null && mine - s.best > 0 ? "cmin" : "cplus"}">${mine != null ? fmtDs(mine - s.best) : "—"}</td>
+        <td class="dim">±${(s.sd / 1000).toFixed(2)}s</td>
+        ${gs ? `<td class="${gs[i].d <= 0 ? "cplus" : "cmin"}">${fmtDs(gs[i].d)}</td>` : ""}</tr>`;
+    });
+    h += `</table>`;
+  }
+  return h + `</div>`;
+}
+
+/* =============== goals =============== */
+/* Coverage is not the goal a competitive player sets. "Staff ghost beaten on
+   every course" is — and the staff times are already in the database. */
+function goalIndex(cc, cat) {
+  const out = {};
+  for (const [tid, t] of Object.entries((META || {}).tracks || {})) {
+    const rec = ((META.records || {})[tid] || {})[cc] || {};
+    out[tid] = { name: locName(t), staff: (rec.staff || {}).timeMs || null,
+                 wr: (rec.wr || {}).timeMs || null, best: null, cup: t.cup };
+  }
+  for (const r of DATA.runs) {
+    if (r.aborted || r.archived) continue;
+    const tid = trackId(r), p = ((r.results || {}).player || {});
+    if (!tid || p.totalMs == null || (r.context || {}).cc !== cc || catOf(r) !== cat) continue;
+    const e = out[tid];
+    if (e && (e.best == null || p.totalMs < e.best)) e.best = p.totalMs;
+  }
+  return out;
+}
+
+function goalsHtml() {
+  if (!META) return `<div class="empty">…</div>`;
+  const cc = GOALCC, cat = GOALCAT;
+  const idx = goalIndex(cc, cat);
+  const all = Object.values(idx);
+  const withTime = all.filter(e => e.best != null);
+  const beatStaff = withTime.filter(e => e.staff != null && e.best < e.staff);
+  const near = withTime.filter(e => e.wr != null && e.best - e.wr < 3000);
+  const pct = n => Math.round(100 * n / all.length);
+  let h = `<div class="dhead"><h2>🎯 ${T("goals")}</h2>
+    <div class="segs">${[["150", "150cc"], ["200", "200cc"]].map(([v, n]) =>
+      `<button class="${cc === v ? "on" : ""}" onclick="GOALCC='${v}';FORCE_RENDER=true;render()">${n}</button>`).join("")}
+      ${CATS.map(c => `<button class="${cat === c ? "on" : ""}"
+        onclick="GOALCAT='${c}';FORCE_RENDER=true;render()">${T(c)}</button>`).join("")}</div>
+    <div class="tiles">
+      <div class="tile"><div class="k">${T("gHasTime")}</div><div class="v">${withTime.length}
+        <span class="of">/ ${all.length} · ${pct(withTime.length)}%</span></div></div>
+      <div class="tile"><div class="k">${T("gStaff")}</div><div class="v">${beatStaff.length}
+        <span class="of">/ ${all.length} · ${pct(beatStaff.length)}%</span></div></div>
+      <div class="tile"><div class="k">${T("gNearWr")}</div><div class="v">${near.length}</div></div>
+    </div></div>`;
+  const rows = all.filter(e => e.best != null || e.staff != null)
+    .sort((a, b) => {
+      const av = a.best == null ? 9e9 : (a.staff ? a.best - a.staff : 0);
+      const bv = b.best == null ? 9e9 : (b.staff ? b.best - b.staff : 0);
+      return bv - av;   // worst gap to the staff ghost first: that is the to-do list
+    });
+  h += `<section class="card"><table class="goaltab">
+    <tr><th>${T("track")}</th><th>${T("personalBest")}</th><th>${T("staffGhost")}</th>
+        <th>${T("gap")}</th><th>${T("worldRecord")}</th><th>${T("gap")}</th></tr>`;
+  for (const e of rows) {
+    const dStaff = e.best != null && e.staff != null ? e.best - e.staff : null;
+    const dWr = e.best != null && e.wr != null ? e.best - e.wr : null;
+    h += `<tr class="${dStaff != null && dStaff < 0 ? "beat" : ""}">
+      <td>${cupImg(e.cup, "cupic")} ${esc(e.name)}</td>
+      <td>${e.best != null ? fmtT(e.best) : `<span class="dim">—</span>`}</td>
+      <td class="dim">${e.staff != null ? fmtT(e.staff) : "—"}</td>
+      <td class="${dStaff == null ? "" : dStaff < 0 ? "cplus" : "cmin"}">${dStaff == null ? "" : fmtDs(dStaff)}</td>
+      <td class="dim">${e.wr != null ? fmtT(e.wr) : "—"}</td>
+      <td class="${dWr == null ? "" : dWr < 0 ? "cplus" : "cmin"}">${dWr == null ? "" : fmtDs(dWr)}</td></tr>`;
+  }
+  return h + `</table></section>`;
+}
+
+/* =============== rivals (imported friend export) =============== */
+let RIVAL = null;
+/* restore AFTER the declaration: an assignment above it is a temporal-dead-zone
+   ReferenceError that the try/catch would swallow, silently losing the rival */
+try {
+  const rv = localStorage.getItem("lt-rival");
+  if (rv) RIVAL = JSON.parse(rv);
+} catch (e) { RIVAL = null; }
+
+function loadRival(file) {
+  const fr = new FileReader();
+  fr.onload = () => {
+    try {
+      const j = JSON.parse(fr.result);
+      RIVAL = (j.format || "").startsWith("livetrial.rivals") ? j : null;
+      if (RIVAL) localStorage.setItem("lt-rival", fr.result);
+    } catch (e) { RIVAL = null; }
+    FORCE_RENDER = true; render();
+  };
+  fr.readAsText(file);
+}
+function rivalRow(tid, cc, cat) {
+  if (!RIVAL) return null;
+  return (RIVAL.best || []).find(b => b.track === tid && String(b.cc) === String(cc) && b.category === cat) || null;
+}
+
+/* =============== cups & tracks overview =============== */
+/* Which of the courses you already have a time on, grouped by cup, with the
+   ones whose LATEST run set a new record called out. It answers "what have I
+   still not driven?" — which the runs list, being chronological, cannot. */
+function cupIndex() {
+  const cups = {};                       // cup name -> {info, tracks:[tid]}
+  for (const [tid, t] of Object.entries((META || {}).tracks || {})) {
+    const c = t.cup || { name: "—" };
+    const key = c.name || "—";
+    (cups[key] = cups[key] || { info: c, tracks: [] }).tracks.push(tid);
+  }
+  const mine = {};                       // tid -> {best, cc, record, when, n}
+  for (const r of DATA.runs) {
+    if (r.aborted || r.archived) continue;
+    const tid = trackId(r), p = ((r.results || {}).player || {});
+    if (!tid || p.totalMs == null) continue;
+    const e = mine[tid] = mine[tid] || { best: null, cc: null, record: false, when: 0, n: 0 };
+    e.n++;
+    if (e.best == null || p.totalMs < e.best) { e.best = p.totalMs; e.cc = (r.context || {}).cc || "150"; }
+    if ((r.capturedAt || 0) > e.when) {
+      e.when = r.capturedAt || 0;
+      e.record = (r.events || []).some(x => x.type === "banner_new_record");
+    }
+  }
+  return { cups, mine };
+}
+
+function cupsHtml() {
+  if (!META) return `<div class="empty">…</div>`;
+  const { cups, mine } = cupIndex();
+  const total = Object.keys((META.tracks || {})).length;
+  const done = Object.keys(mine).length;
+  const recs = Object.values(mine).filter(m => m.record).length;
+  let h = `<div class="dhead"><h2>${T("cupsTitle")}</h2>
+    <div class="tiles">
+      <div class="tile"><div class="k">${T("cupsDone")}</div><div class="v">${done} / ${total}</div></div>
+      <div class="tile"><div class="k">${T("cupsRecord")}</div><div class="v">${recs}</div></div>
+    </div></div><div class="cupgrid">`;
+  for (const [name, c] of Object.entries(cups)) {
+    const got = c.tracks.filter(t => mine[t]).length;
+    h += `<section class="cupcard">
+      <header>${cupImg(c.info, "cupic big")}<b>${esc(locName(c.info) || name)}</b>
+        <span class="cnt">${got}/${c.tracks.length}</span></header>`;
+    for (const tid of c.tracks) {
+      const t = META.tracks[tid], m = mine[tid];
+      const cls = m ? (m.record ? "has rec" : "has") : "none";
+      h += `<div class="ctrack ${cls}">
+        ${t.icon ? `<img src="${A(t.icon)}" alt="" loading="lazy">` : `<i></i>`}
+        <span class="nm">${esc(locName(t))}</span>
+        <span class="tm">${m ? fmtT(m.best) : `<span class="dim">${T("cupsNone")}</span>`}</span>
+        ${m && m.record ? `<span class="recdot" title="${T("cupsRecord")}">★</span>` : ""}</div>`;
+    }
+    h += `</section>`;
+  }
+  return h + `</div>`;
+}
+
+/* =============== storage =============== */
+let STORAGE = null;
+const GBv = b => (b / (1024 ** 3)).toFixed(b > 1024 ** 3 * 10 ? 0 : 1) + " GB";
+const hrs = s => s >= 3600 ? (s / 3600).toFixed(1) + " h" : Math.round(s / 60) + " min";
+function storageBadge() {
+  const w = (STORAGE && STORAGE.warnings) || [];
+  if (w.some(x => x.level === "alert")) return " ⚠";
+  if (w.some(x => x.level === "warn")) return " !";
+  return "";
+}
+async function loadStorage() {
+  try { STORAGE = await (await fetch("api/storage")).json(); }
+  catch (e) { STORAGE = null; }
+  FORCE_RENDER = true;
+  render();
+}
+async function saveSetting(k, v) {
+  try { await fetch("api/settings?" + k + "=" + encodeURIComponent(v)); } catch (e) {}
+  await loadStorage();
+}
+async function runCleanup(dry) {
+  try { await fetch("api/storage/cleanup" + (dry ? "?dry=1" : "")); } catch (e) {}
+  await loadStorage();
+}
+async function togglePin(file) {
+  try { await fetch("api/pin?file=" + encodeURIComponent(file)); } catch (e) {}
+  await loadStorage();
+}
+function storageHtml() {
+  if (!STORAGE) return `<div class="empty">…</div>`;
+  const t = STORAGE.totals, d = STORAGE.disk || {}, st = STORAGE.settings || {},
+        c = STORAGE.capacity || {};
+  const usedPct = d.totalBytes ? 100 * (d.totalBytes - d.freeBytes) / d.totalBytes : 0;
+  const budgetPct = st.maxTotalGb ? Math.min(100, 100 * t.bytes / (st.maxTotalGb * 1024 ** 3)) : 0;
+  let h = `<div class="dhead"><h2>${T("stTitle")}</h2><div class="tiles">
+    <div class="tile"><div class="k">${T("stUsed")}</div><div class="v">${GBv(t.bytes)}</div></div>
+    <div class="tile"><div class="k">${T("stClips")}</div><div class="v">${t.clips}</div></div>
+    <div class="tile"><div class="k">${T("stSessions")}</div><div class="v">${t.sessions}</div></div>
+    <div class="tile"><div class="k">${T("stProtected")}</div><div class="v">${GBv(t.protectedBytes)}</div></div>
+    <div class="tile"><div class="k">${T("stFreeable")}</div><div class="v">${GBv(t.freeableBytes)}</div></div>
+    <div class="tile"><div class="k">${T("stFree")}</div><div class="v">${GBv(d.freeBytes || 0)}</div></div>
+    <div class="tile"><div class="k">${T("stStored")}</div><div class="v">${hrs(t.seconds || 0)}</div></div>
+    <div class="tile"><div class="k">${T("stStills")}</div>
+      <div class="v">${(STORAGE.stills || {}).count || 0}
+        <span class="of">${GBv((STORAGE.stills || {}).bytes || 0)}</span></div></div>
+  </div></div>`;
+  if (!st.recordVideo) h += `<div class="stwarn">${T("stNoVideo")}</div>`;
+  for (const w of STORAGE.warnings || [])
+    h += `<div class="stwarn ${w.level}">${esc(w.text)}</div>`;
+  h += `<section class="card">
+    <div class="bar"><div class="fill ${budgetPct > 99 ? "over" : ""}" style="width:${budgetPct}%"></div></div>
+    <div class="barlab"><span>${GBv(t.bytes)} / ${st.maxTotalGb} GB
+        <b class="pct">${(c.usedPct || 0).toFixed(1)}%</b></span>
+      <span class="dim">${T("stFree")}: ${GBv(d.freeBytes || 0)} (${(100 - usedPct).toFixed(0)}%)</span></div>
+    <div class="caplab">${c.remainingClips != null
+        ? T("stFits")(c.remainingClips, ((c.remainingSeconds || 0) / 3600).toFixed(1)) : ""}
+      <span class="dim">· ${GBv(c.bytesPerClip || 0)} ${T("stPerRun")}
+        · ${(c.gbPerHour || 0).toFixed(1)} GB ${T("stPerHour")}</span></div></section>`;
+  h += `<section class="card setgrid">
+    <label>${T("stBudget")}<input type="number" min="0.5" step="0.5" value="${st.maxTotalGb}"
+      onchange="saveSetting('maxTotalGb', this.value)">
+      ${c.recommend ? `<span class="hint">${T("stRecommend")(
+          (c.recommend.minBytes / 1024 ** 3).toFixed(0),
+          (c.recommend.recommendedBytes / 1024 ** 3).toFixed(0), c.recommend.courses)}</span>` : ""}</label>
+    <label>${T("stRes")}<select onchange="saveSetting('recordHeight', this.value)">
+        ${[[0, T("stResSource")], [720, "720p"], [1080, "1080p"], [1440, "1440p"], [2160, "2160p (4K)"]]
+          .map(([v, n]) => `<option value="${v}" ${(st.recordHeight | 0) === v ? "selected" : ""}>${n}</option>`).join("")}
+      </select><span class="hint">${T("stResHint")}</span></label>
+    <label>${T("stLang")}<select onchange="saveSetting('switchLanguage', this.value)">
+        ${[["", T("stLangAuto")], ["en-US", "English (US)"], ["en-GB", "English (UK)"],
+           ["nl-NL", "Nederlands"], ["de-DE", "Deutsch"], ["fr-FR", "Français"],
+           ["es-ES", "Español"], ["it-IT", "Italiano"], ["pt-PT", "Português"],
+           ["ru-RU", "Русский"], ["pl-PL", "Polski"], ["ja-JP", "日本語"],
+           ["ko-KR", "한국어"], ["zh-CN", "简体中文"], ["zh-TW", "繁體中文"]]
+          .map(([v, n]) => `<option value="${v}" ${(st.switchLanguage || "") === v ? "selected" : ""}>${n}</option>`).join("")}
+      </select><span class="hint">${T("stLangHint")}</span></label>
+    <label>${T("stKeepLatest")}<input type="number" min="0" step="1" value="${st.keepLatest}"
+      onchange="saveSetting('keepLatest', this.value)"></label>
+    <label>${T("stMinFree")}<input type="number" min="0" step="0.5" value="${st.minFreeGb}"
+      onchange="saveSetting('minFreeGb', this.value)"></label>
+    <label class="chk"><input type="checkbox" ${st.keepRecords ? "checked" : ""}
+      onchange="saveSetting('keepRecords', this.checked?1:0)">${T("stKeepRecords")}</label>
+    <label class="chk"><input type="checkbox" ${st.keepBest ? "checked" : ""}
+      onchange="saveSetting('keepBest', this.checked?1:0)">${T("stKeepBest")}</label>
+    <label class="chk"><input type="checkbox" ${st.recordVideo ? "checked" : ""}
+      onchange="saveSetting('recordVideo', this.checked?1:0)">${T("stRecVideo")}</label>
+    <label class="chk"><input type="checkbox" ${st.autoCleanup ? "checked" : ""}
+      onchange="saveSetting('autoCleanup', this.checked?1:0)">${T("stAuto")}</label>
+    <label class="chk"><input type="checkbox" ${st.pauseRecordingWhenLow ? "checked" : ""}
+      onchange="saveSetting('pauseRecordingWhenLow', this.checked?1:0)">${T("stPause")}</label>
+    <div class="acts"><button onclick="runCleanup(true)">${T("stDry")}</button>
+      <button class="danger" onclick="runCleanup(false)">${T("stCleanup")}</button></div>
+  </section>`;
+  const rq = STORAGE.requirements;
+  if (rq && rq.resolutions) {
+    h += `<section class="card"><h3>${T("stReqTitle")(rq.courses, Math.round(rq.avgClipSeconds))}</h3>
+      <table class="reqtab"><tr><th>${T("stRes")}</th><th>GB / run</th><th>GB / ${T("stPerHour")}</th>
+        <th>${rq.courses} PB</th><th>${T("stReqMin")}</th><th>${T("stReqRec")}</th></tr>` +
+      Object.entries(rq.resolutions).map(([n, v]) => `<tr class="${(st.recordHeight | 0) === v.height ? "cur" : ""}">
+        <td>${n}${v.height === 720 ? " <i class='tag'>min</i>" : ""}</td>
+        <td>${v.gbPerClip.toFixed(2)}</td><td>${v.gbPerHour.toFixed(1)}</td>
+        <td>${(v.bytesPerSecond * rq.collectionSeconds / 1024 ** 3).toFixed(0)}</td>
+        <td>${v.minimumGb.toFixed(0)} GB</td><td><b>${v.recommendedGb.toFixed(0)} GB</b></td></tr>`).join("") +
+      `</table><div class="hint">${T("stReqNote")}</div></section>`;
+  }
+  const del = STORAGE.delete || [];
+  h += `<section class="card"><h3>${del.length ? T("stWillDelete")(del.length) : T("stNothing")}</h3>`;
+  for (const x of del.slice(0, 12))
+    h += `<div class="strow"><span class="f">${esc(x.file)}</span><span class="b">${GBv(x.bytes)}</span></div>`;
+  h += `</section><section class="card"><h3>${T("stProtected")}</h3>`;
+  const prot = (STORAGE.keep || []).filter(k => k.reasons.some(r => r !== "latest"));
+  for (const k of prot.slice(0, 24))
+    h += `<div class="strow"><span class="f">${esc(k.file)}</span>
+      <span class="tags">${k.reasons.map(r => `<i class="tag ${r}">${T("stReasons")[r] || r}</i>`).join("")}</span>
+      <span class="b">${GBv(k.bytes)}</span>
+      <button class="pinbtn" data-pin="${esc(k.file)}">${k.pinned ? T("stUnpin") : T("stPin")}</button></div>`;
+  return h + `</section>`;
+}
+
 /* =============== tracks view =============== */
 function trackAgg() {
   const by = {};
@@ -866,9 +1468,9 @@ function trackAgg() {
     if (r.aborted || r.archived) continue;
     const tid = trackId(r), p = ((r.results || {}).player || {});
     if (!tid || p.totalMs == null) continue;
-    const cc = (r.context || {}).cc || "150";
-    const k = tid + "|" + cc;
-    const e = by[k] = by[k] || { tid, cc, runs: [] };
+    const cc = (r.context || {}).cc || "150", cat = catOf(r);
+    const k = tid + "|" + cc + "|" + cat;
+    const e = by[k] = by[k] || { tid, cc, cat, runs: [] };
     e.runs.push(r);
   }
   return Object.values(by).map(e => {
@@ -986,7 +1588,24 @@ function detailHtml(r) {
       style="width:100%;max-height:430px;border-radius:10px;background:#000"></video>
     <div class="actions"><a class="cliplink" href="runs/${esc(r.clipFile)}" download>⬇ ${T("downloadClip")}</a></div>
   </div>` : ""}
+  ${/* the end-screen still is kept for every run and outlives the clip, so it
+       is the panel that is always there once the video has been trimmed */""}
+  ${r.endscreenFile ? `<div class="panel"><h2>🖼️ ${T("endscreen")}</h2>
+    <a href="runs/${esc(r.endscreenFile)}" target="_blank" rel="noopener">
+      <img src="runs/${esc(r.endscreenFile)}" alt="${T("endscreen")}" loading="lazy"
+        style="width:100%;border-radius:10px;background:#000"></a>
+    <div class="actions"><a class="cliplink" href="runs/${esc(r.endscreenFile)}" download>⬇ ${T("endscreen")}</a>
+      ${r.clipFile ? "" : `<span class="dim">${T("stillOnly")}</span>`}</div>
+  </div>` : ""}
+  <div class="panel"><h2>🏷️ ${T("category")}</h2>
+    <div class="segs">${["nsc", "sc"].map(c => `<button class="${catOf(r) === c ? "on" : ""}"
+      data-cat="${esc(runKey(r))}" data-catval="${c}">${T(c)}</button>`).join("")}</div>
+    <div class="actions" style="margin-top:8px">
+      ${r.clipFile ? `<button class="cliplink" data-vert="${esc(r.clipFile)}">📱 ${T("vertical")}</button>` : ""}
+      <a class="cliplink" href="api/export/package?key=${encodeURIComponent(runKey(r))}">📦 ${T("pkg")}</a>
+    </div></div>
   ${lapTablePanel(r, coinIcon, mushIcon)}
+  ${analyticsPanel(r)}
   ${recordsPanel(r)}
   ${identityPanel(r)}
   <div class="panel">
@@ -1073,6 +1692,17 @@ function recordsPanel(r) {
     ${row(`<img src="static/nintendo.png" alt="Nintendo" style="height:16px;border-radius:3px;vertical-align:-3px">`,
           T("staffGhost"), rec.staff && rec.staff.timeMs, rec.staff && rec.staff.player)}
     ${agg && agg.best !== p.totalMs ? row("⭐", T("personalBest"), agg.best, "") : ""}
+    ${rec.wr && rec.wr.loadout ? `<div class="wrcombo"><span class="dim">${T("wrCombo")}:</span>
+      ${["characterId", "bodyId", "tireId", "gliderId"].map(k => {
+          const pp = rec.wr.loadout[k] && part(rec.wr.loadout[k]);
+          return pp && pp.icon ? `<img src="${A(pp.icon)}" title="${esc(pp.name)}" alt="${esc(pp.name)}">` : "";
+        }).join("")}
+      ${rec.wr.videoUrl ? `<a href="${esc(rec.wr.videoUrl)}" target="_blank" rel="noopener">▶ ${T("wrVideo")}</a>` : ""}
+      </div>` : ""}
+    ${RIVAL && rivalRow(tid, cc, catOf(r)) ? (() => {
+        const rv = rivalRow(tid, cc, catOf(r));
+        return row("🤝", T("rival"), rv.timeMs, "");
+      })() : ""}
     ${wrLaps}</div>`;
 }
 
@@ -1175,6 +1805,12 @@ function eventsPanel(r) {
     if (e.type === "coin") return `${evd.coin} ${e.from} → ${e.to}`;
     if (e.type === "lap") return `${evd.lap} ${e.lap}`;
     if (e.type === "mushrooms") return `${evd.mushrooms} (${e.to} over)`;
+    // The in-race gap has NO magnitude: the database ships only ahead/behind
+    // indicator templates, no digits. Without this the row rendered as a bare
+    // bullet. The exact per-lap gap is in the analytics panel, read off both
+    // result cards, which is more accurate than an OCR of a transient HUD.
+    if (e.type === "delta")
+      return `${evd.lap} ${e.lap} — ${e.side === "ahead" ? evd.deltaAhead : evd.deltaBehind}`;
     return evd[e.type] || e.type;
   };
   return `<div class="panel"><details class="evd"><summary>${T("eventLog")}</summary>

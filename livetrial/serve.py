@@ -13,11 +13,16 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import threading
+from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from livetrial import storage  # noqa: E402
+
 DASH = HERE / "dashboard"
 DEFAULT_ASSETS = HERE.parent / "MK8DX Clean Assets"
 
@@ -94,13 +99,18 @@ def build_meta(root: Path) -> dict:
         slot["wr"] = {"timeMs": rec["timeMs"], "player": rec.get("playerName"),
                       "lapTimesMs": (rec.get("splits") or {}).get("lapTimesMs"),
                       "coinsPerLap": (rec.get("splits") or {}).get("coinCountsPerLap"),
-                      "countryId": rec.get("countryId")}
+                      "countryId": rec.get("countryId"),
+                      # the holder's combo and their video: both already in the
+                      # database, and exactly what a competitive player wants
+                      "loadout": rec.get("loadout"), "videoUrl": rec.get("videoUrl"),
+                      "dateMs": rec.get("dateMs")}
     for rec in db["collections"]["nintendoStaffTimes"]:
         mode = rec.get("mode")
         if mode is None:
             continue
         slot = records.setdefault(rec["trackId"], {}).setdefault(str(mode), {})
-        slot["staff"] = {"timeMs": rec["timeMs"], "player": rec.get("playerName")}
+        slot["staff"] = {"timeMs": rec["timeMs"], "player": rec.get("playerName"),
+                         "loadout": rec.get("loadout")}
     return {"parts": parts, "flags": flags, "tracks": tracks, "items": items,
             "records": records}
 
@@ -122,9 +132,50 @@ class RunStore:
         self._rep_cache: dict = {}  # report path -> (rep_mtime, subs_mtime, rep, subs)
         # recording control/state, shared with the capture loop (watch.py):
         # manual = user REC button, auto = one clip per run; the loop fills
-        # active/file/sinceMs/clips/dir
+        # active/file/sinceMs/clips/dir. `blocked` is set by the storage policy
+        # when the disk is below its floor — the loop refuses to start a clip.
         self.record: dict = {"manual": False, "auto": True, "active": False,
-                             "file": None, "sinceMs": 0, "clips": [], "dir": None}
+                             "file": None, "sinceMs": 0, "clips": [], "dir": None,
+                             "blocked": False}
+        self.settings = storage.Settings.load()
+        self._storage: dict = {}
+        self._storage_at = 0.0
+
+    # -- storage / retention --------------------------------------------------
+    def storage_status(self, max_age: float = 8.0) -> dict:
+        """Cached: scanning the clip inventory walks the runs dir, and the
+        dashboard polls. 8 s is fresh enough for a size read-out."""
+        import time as _t
+        with self._lock:
+            fresh = self._storage and (_t.time() - self._storage_at) < max_age
+            if fresh:
+                return self._storage
+        st = storage.status(self.runs_dir, self.settings)
+        with self._lock:
+            self._storage, self._storage_at = st, _t.time()
+            self.record["blocked"] = bool(st.get("blockRecording"))
+        return st
+
+    def update_settings(self, changes: dict) -> dict:
+        for k, v in changes.items():
+            if not hasattr(self.settings, k):
+                continue
+            cur = getattr(self.settings, k)
+            try:
+                setattr(self.settings, k, (v not in ("0", "false", "False", 0, False))
+                        if isinstance(cur, bool) else type(cur)(v))
+            except (TypeError, ValueError):
+                continue
+        self.settings.sane().save()
+        with self._lock:
+            self._storage, self._storage_at = {}, 0.0   # force a re-plan
+        return asdict(self.settings)
+
+    def cleanup(self, dry_run: bool = False) -> dict:
+        res = storage.cleanup(self.runs_dir, self.settings, dry_run=dry_run)
+        with self._lock:
+            self._storage, self._storage_at = {}, 0.0
+        return res
 
     def set_preview(self, jpeg: bytes) -> None:
         with self._preview_cv:
@@ -166,6 +217,150 @@ class RunStore:
             state = dict(self._live_state)
         return {"live": self.live, "liveState": state,
                 "record": dict(self.record) if self.live else None}
+
+    # Shortcut vs no-shortcut is THE split in MK8DX time trials: an SC run and
+    # an NSC run on the same course are different events, and comparing one to
+    # the other (or to a record of the other kind) is meaningless. Stored per
+    # run beside the reports so it survives re-analysis, defaulting to NSC.
+    def categories(self) -> dict:
+        try:
+            return json.loads((self.runs_dir / "categories.json").read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    def set_category(self, key: str, value: str) -> str:
+        cats = self.categories()
+        if value in ("sc", "nsc"):
+            cats[key] = value
+        else:
+            cats.pop(key, None)
+        self.runs_dir.mkdir(parents=True, exist_ok=True)
+        (self.runs_dir / "categories.json").write_text(json.dumps(cats, indent=0), encoding="utf-8")
+        return cats.get(key, "nsc")
+
+    # -- exports --------------------------------------------------------------
+    CSV_COLS = ("date", "track", "cc", "category", "laps", "timeMs", "time",
+                "lap1", "lap2", "lap3", "lap4", "lap5", "lap6", "lap7",
+                "ghostMs", "coins", "character", "kart", "wheel", "glider", "flag",
+                "newRecord", "verified", "clip", "endscreen", "source", "run")
+
+    def _rows(self):
+        import datetime
+        for r in self.snapshot()["runs"]:
+            p = ((r.get("results") or {}).get("player") or {})
+            if r.get("aborted") or p.get("totalMs") is None:
+                continue
+            ident = (r.get("identity") or {}).get("player") or {}
+            laps = list(p.get("lapTimesMs") or [])[:7] + [None] * 7
+            ev = r.get("events") or []
+            yield {
+                "date": datetime.datetime.fromtimestamp(r.get("capturedAt") or 0).isoformat(timespec="seconds"),
+                "track": ((r.get("context") or {}).get("trackName") or {}).get("trackId"),
+                "cc": (r.get("context") or {}).get("cc"), "category": r.get("category", "nsc"),
+                "laps": r.get("lapCount"), "timeMs": p.get("totalMs"),
+                "time": storage.ms_to_clock(p["totalMs"]),
+                **{f"lap{i+1}": laps[i] for i in range(7)},
+                "ghostMs": (((r.get("results") or {}).get("ghost") or {}).get("totalMs")),
+                "coins": sum(1 for e in ev if e.get("type") == "coin" and e.get("to", 0) > e.get("from", 0)),
+                **{k: (ident.get(k) or {}).get("id") for k in ("character", "kart", "wheel", "glider", "flag")},
+                "newRecord": any(e.get("type") == "banner_new_record" for e in ev),
+                "verified": bool(p.get("lapSumOk")),
+                "clip": r.get("clipFile"), "endscreen": r.get("endscreenFile"),
+                "source": r.get("source"), "run": r.get("run"),
+            }
+
+    def csv(self) -> str:
+        """Every finished run as a spreadsheet row — serious players keep sheets,
+        and a bespoke JSON namespace is not a substitute."""
+        import csv as _csv
+        import io
+        buf = io.StringIO()
+        w = _csv.DictWriter(buf, fieldnames=list(self.CSV_COLS), extrasaction="ignore",
+                            lineterminator=chr(10))
+        w.writeheader()
+        for row in self._rows():
+            w.writerow(row)
+        return buf.getvalue()
+
+    def export_runs(self) -> dict:
+        """Portable export another player can import for head-to-head."""
+        rows = list(self._rows())
+        best: dict = {}
+        for r in rows:
+            k = f"{r['track']}|{r['cc']}|{r['category']}"
+            if r["track"] and (k not in best or r["timeMs"] < best[k]["timeMs"]):
+                best[k] = {"track": r["track"], "cc": r["cc"], "category": r["category"],
+                           "timeMs": r["timeMs"], "date": r["date"],
+                           "character": r["character"], "kart": r["kart"],
+                           "wheel": r["wheel"], "glider": r["glider"]}
+        return {"format": "livetrial.rivals.v1", "runs": len(rows), "best": list(best.values())}
+
+    def vertical(self, rel: str) -> dict:
+        """Re-frame a clip to 9:16 for Shorts/Reels/TikTok: centre-crop to the
+        action, with the result card legible. ffmpeg does the work; the source
+        clip is never touched."""
+        import subprocess
+        if not rel:
+            return {"ok": False, "error": "file required"}
+        src = (self.runs_dir / rel).resolve()
+        if self.runs_dir.resolve() not in src.parents or not src.is_file():
+            return {"ok": False, "error": "not found"}
+        dst = src.with_name(src.stem + "_vertical.mp4")
+        if dst.exists():
+            return {"ok": True, "file": f"{src.parent.name}/{dst.name}", "cached": True}
+        # scale to fill 1080 wide, crop 1080x1920 around the centre
+        vf = ("scale=1080:-2,crop=1080:'min(1920,ih)':0:'(ih-min(1920,ih))/2',"
+              "pad=1080:1920:0:'(1920-ih)/2':black")
+        try:
+            subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
+                            "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                            "-threads", "2", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                            str(dst)], check=True, timeout=900)
+        except Exception as e:
+            return {"ok": False, "error": str(e)[:200]}
+        return {"ok": True, "file": f"{src.parent.name}/{dst.name}",
+                "bytes": dst.stat().st_size}
+
+    def package(self, key: str) -> dict:
+        """One zip per run: clip + end-screen still + the submission JSON +
+        what was verified. Leaderboards ask for proof, and a folder of loose
+        files is not proof — this is the thing you attach."""
+        import zipfile
+        run = next((r for r in self.snapshot()["runs"] if r.get("key") == key), None)
+        if not run:
+            return {"ok": False, "error": "run not found"}
+        stem = f"{(((run.get('context') or {}).get('trackName') or {}).get('trackId') or 'run')}".split(".")[-1]
+        p = ((run.get("results") or {}).get("player") or {})
+        name = f"livetrial_{stem}_{storage.ms_to_clock(p.get('totalMs')).replace(':', 'm').replace('.', 's')}.zip"
+        out = self.runs_dir / name
+        try:
+            with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+                for f in (run.get("clipFile"), run.get("endscreenFile")):
+                    if f and (self.runs_dir / f).is_file():
+                        z.write(self.runs_dir / f, Path(f).name)
+                z.writestr("run.json", json.dumps(run, indent=1, default=str))
+                if run.get("submission"):
+                    z.writestr("submission.json", json.dumps(run["submission"], indent=1))
+                lines_ = [
+                    "LiveTrial run package",
+                    f"track      : {stem}",
+                    f"cc / cat   : {(run.get('context') or {}).get('cc')} / {run.get('category', 'nsc')}",
+                    f"time       : {storage.ms_to_clock(p.get('totalMs'))}",
+                    f"laps       : {[storage.ms_to_clock(v) for v in (p.get('lapTimesMs') or [])]}",
+                    f"lap-sum ok : {bool(p.get('lapSumOk'))}",
+                    "",
+                    "Times are accepted ONLY when the lap times sum exactly to the total,",
+                    "read by 7-segment decode off the result screen.",
+                    f"clip       : {run.get('clipFile') or 'not kept'}",
+                    f"end screen : {run.get('endscreenFile') or 'none'}",
+                    "",
+                    "NOT verified by this tool: that the recording is unedited, the category",
+                    "(shortcut vs no-shortcut, which is user-tagged), and anything off-screen.",
+                ]
+                z.writestr("VERIFICATION.txt", "\n".join(lines_) + "\n")
+        except Exception as e:
+            return {"ok": False, "error": str(e)[:200]}
+        return {"ok": True, "path": str(out), "bytes": out.stat().st_size}
 
     def _archived(self) -> set:
         try:
@@ -243,13 +438,24 @@ class RunStore:
             m = re.search(r"_run(\d+)\.mp4$", p.name)
             if m:
                 clips.setdefault((p.parent.name, int(m.group(1))), []).append(p.name)
+        # end-screen stills, from disk so they survive a watch restart and
+        # outlive the clip they came from
+        stills: dict = {}
+        for sp2 in self.runs_dir.glob("*/run_*_endscreen.jpg"):
+            m = re.search(r"run_(\d+)_endscreen\.jpg$", sp2.name)
+            if m:
+                stills[(sp2.parent.name, int(m.group(1)))] = sp2.name
         arch = self._archived()
+        cats = self.categories()
         out_runs = []
         for run in dedup.values():
             run["archived"] = run.get("key") in arch
+            run["category"] = cats.get(run.get("key"), "nsc")
             ck = (run.get("sessionDir"), run.get("run"))
             if ck in clips:
                 run["clipFile"] = f"{ck[0]}/{sorted(clips[ck])[-1]}"
+            if ck in stills:
+                run["endscreenFile"] = f"{ck[0]}/{stills[ck]}"
             out_runs.append(run)
         return {"runs": out_runs, "live": self.live, "liveState": state,
                 "record": dict(self.record) if self.live else None,
@@ -275,10 +481,74 @@ def make_handler(store: RunStore):
             self.end_headers()
             self.wfile.write(body)
 
+
+        def do_POST(self):
+            path = self.path.split("?")[0]
+            if path == "/api/grid":
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    body = self.rfile.read(n)
+                    gp = DASH.parent / "config" / "card_grid.json"
+                    json.loads(body)                       # reject malformed input
+                    gp.write_text(body.decode("utf-8"), encoding="utf-8")
+                    self._send(200, b'{"ok":true}', "application/json")
+                except Exception as e:                     # noqa: BLE001
+                    self._send(400, json.dumps({"ok": False, "error": str(e)}).encode(),
+                               "application/json")
+            else:
+                self._send(404, b"not found", "text/plain")
+
         def do_GET(self):
             path = self.path.split("?")[0]
             if path in ("/", "/index.html"):
                 self._send(200, (DASH / "index.html").read_bytes(), "text/html; charset=utf-8")
+            elif path in ("/overlay", "/overlay.html"):
+                # OBS browser source: transparent, polls /api/live
+                self._send(200, (DASH / "overlay.html").read_bytes(), "text/html; charset=utf-8")
+            elif path in ("/grid", "/grid.html"):
+                # card-grid calibration tool (see tests/_grid_propose.py)
+                self._send(200, (DASH / "grid.html").read_bytes(), "text/html; charset=utf-8")
+            elif path == "/api/grid":
+                gp = DASH.parent / "config" / "card_grid.json"
+                if not gp.is_file():
+                    self._send(404, b'{"error":"run tests/_grid_propose.py first"}',
+                               "application/json")
+                else:
+                    self._send(200, gp.read_bytes(), "application/json")
+            elif path == "/api/grid/ref":
+                from urllib.parse import parse_qs, urlparse
+                mode = (parse_qs(urlparse(self.path).query).get("mode") or ["3lap"])[0]
+                rp = DASH.parent / "config" / "grid_refs" / f"{mode}.jpg"
+                if rp.is_file():
+                    self._send(200, rp.read_bytes(), "image/jpeg")
+                else:
+                    self._send(404, b"no reference frame", "text/plain")
+            elif path == "/api/grid/artwork":
+                self._send(200, json.dumps(_grid_artwork()).encode(), "application/json")
+            elif path == "/api/grid/assets":
+                from urllib.parse import parse_qs, urlparse
+                mode = (parse_qs(urlparse(self.path).query).get("mode") or ["3lap"])[0]
+                self._send(200, json.dumps(_grid_assets(mode)).encode(), "application/json")
+            elif path == "/api/export/vertical":
+                from urllib.parse import parse_qs, urlparse
+                q = parse_qs(urlparse(self.path).query)
+                out = store.vertical(( q.get("file") or [""])[0])
+                self._send(200 if out.get("ok") else 400, json.dumps(out).encode(), "application/json")
+            elif path == "/api/export/package":
+                from urllib.parse import parse_qs, urlparse
+                q = parse_qs(urlparse(self.path).query)
+                out = store.package((q.get("key") or [""])[0])
+                if out.get("ok"):
+                    data = Path(out["path"]).read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/zip")
+                    self.send_header("Content-Disposition",
+                                     f'attachment; filename="{Path(out["path"]).name}"')
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                else:
+                    self._send(400, json.dumps(out).encode(), "application/json")
             elif path == "/api/runs":
                 self._send(200, json.dumps(store.snapshot()).encode("utf-8"), "application/json")
             elif path == "/api/live":
@@ -337,6 +607,44 @@ def make_handler(store: RunStore):
                 if mode in ("manual", "auto") and on in ("0", "1"):
                     store.record[mode] = on == "1"
                 self._send(200, json.dumps(store.record).encode(), "application/json")
+            elif path == "/api/storage":
+                self._send(200, json.dumps(store.storage_status()).encode(), "application/json")
+            elif path == "/api/storage/cleanup":
+                from urllib.parse import parse_qs, urlparse
+                q = parse_qs(urlparse(self.path).query)
+                dry = (q.get("dry") or ["0"])[0] == "1"
+                self._send(200, json.dumps(store.cleanup(dry_run=dry)).encode(), "application/json")
+            elif path == "/api/settings":
+                from urllib.parse import parse_qs, urlparse
+                q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+                out = store.update_settings(q) if q else asdict(store.settings)
+                self._send(200, json.dumps(out).encode(), "application/json")
+            elif path == "/api/pin":
+                from urllib.parse import parse_qs, urlparse
+                q = parse_qs(urlparse(self.path).query)
+                rel = (q.get("file") or [""])[0]
+                if rel:
+                    pinned = storage.toggle_pin(store.runs_dir, rel)
+                    store.storage_status(max_age=0.0)
+                    self._send(200, json.dumps({"file": rel, "pinned": pinned}).encode(),
+                               "application/json")
+                else:
+                    self._send(400, b"file required", "text/plain")
+            elif path == "/api/export.csv":
+                self._send(200, store.csv().encode("utf-8"), "text/csv; charset=utf-8")
+            elif path == "/api/export.json":
+                # portable head-to-head export: what another player can import
+                self._send(200, json.dumps(store.export_runs()).encode(), "application/json")
+            elif path == "/api/category":
+                from urllib.parse import parse_qs, urlparse
+                q = parse_qs(urlparse(self.path).query)
+                key = (q.get("key") or [""])[0]
+                val = (q.get("value") or [""])[0]
+                if key:
+                    self._send(200, json.dumps({"key": key, "category": store.set_category(key, val)}).encode(),
+                               "application/json")
+                else:
+                    self._send(400, b"key required", "text/plain")
             elif path == "/api/archive":
                 from urllib.parse import parse_qs, urlparse
                 q = parse_qs(urlparse(self.path).query)
@@ -449,6 +757,108 @@ def main():
     ap.add_argument("--lan", action="store_true", help="also reachable on the local network (phone/tablet)")
     args = ap.parse_args()
     serve(RunStore(Path(args.runs_dir)), args.port, lan=args.lan)
+
+
+# --- card-grid calibration helpers -------------------------------------------
+# The calibration tool draws three things over a reference frame: the grid being
+# edited, the COCO artwork boxes (to show the art sits INSIDE the uniform slot,
+# which is a different object), and the real RGBA cut-outs of the loadout that
+# frame shows (to prove the slot is aligned, not merely plausible).
+_GRID_ART_CACHE: dict = {}
+
+
+def _grid_artwork() -> dict:
+    if _GRID_ART_CACHE:
+        return _GRID_ART_CACHE
+    import json as _j
+    cfg = Path(__file__).resolve().parent / "config" / "card_grid.json"
+    coco = Path(r"C:\Ai\MK8TimetrialsLiveFeed\data\MK8D Time Trials.coco")
+    try:
+        want = {m: c["reference"] for m, c in
+                _j.loads(cfg.read_text(encoding="utf-8"))["cards"].items()}
+    except Exception:
+        return {}
+    out: dict = {m: [] for m in want}
+    for split in ("train", "valid", "test"):
+        f = coco / split / "_annotations.coco.json"
+        if not f.is_file():
+            continue
+        try:
+            j = _j.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        ids = {im["id"]: im["file_name"] for im in j["images"]}
+        for a in j["annotations"]:
+            fn = ids.get(a["image_id"])
+            for m, ref in want.items():
+                if fn == ref:
+                    out[m].append([round(float(v)) for v in a["bbox"]])
+    _GRID_ART_CACHE.update(out)
+    return out
+
+
+def _grid_assets(mode: str) -> dict:
+    """Icon paths for the loadout the reference frame actually shows.
+
+    These come from the SAME place the matcher's references come from —
+    `identity_matcher._reference_sources`, i.e. `assets.score` for characters
+    and `assets.default` for vehicle parts — not from `build_meta`, which
+    serves `assets.menu` because the dashboard wants the portrait art. The
+    overlay exists to prove a slot is aligned with what the MATCHER sees, so
+    showing it any other artwork would make it a decoration that can agree
+    while the matcher disagrees.
+    """
+    import cv2
+    try:
+        from livetrial.identity import IdentityReader
+        from livetrial import identity_matcher as cam
+    except Exception:
+        return {}
+    ref = Path(__file__).resolve().parent / "config" / "grid_refs" / f"{mode}.jpg"
+    if not ref.is_file():
+        return {}
+    img = cv2.imread(str(ref))
+    if img is None:
+        return {}
+    try:
+        ids = IdentityReader().read(img, 7 if mode == "7lap" else 3)
+    except Exception:
+        return {}
+    # id -> path, exactly as the matcher resolves it
+    root = cam.assets_root()
+    paths = {}
+    try:
+        for _group, rid, path, _name in cam._reference_sources(cam._load_db()):
+            try:
+                paths[rid] = str(Path(path).resolve().relative_to(Path(root).resolve()))
+            except Exception:
+                paths[rid] = str(path)
+    except Exception:
+        return {}
+    # Which owner is on TOP is a property of the frame, not a constant: the
+    # 3-lap reference has the ghost on top and the 7-lap reference has the
+    # player on top. Assuming either one silently swaps the overlay and makes a
+    # correct grid look wrong.
+    import cv2 as _cv
+    rgb = _cv.cvtColor(img, _cv.COLOR_BGR2RGB)
+    rdr = IdentityReader()
+    ys = {}
+    for _o in ("player", "ghost"):
+        _, _yv = rdr._probe._best_y(rgb, _o)
+        if _yv is not None:
+            ys[_o] = rdr._card_box(_yv, 7 if mode == "7lap" else 3)[1]
+    top_owner = min(ys, key=ys.get) if ys else "ghost"
+
+    out: dict = {"_topOwner": top_owner}
+    for owner, rec in (ids or {}).items():
+        if not rec:
+            continue
+        tag = "top" if owner == top_owner else "bottom"
+        for field in ("character", "kart", "wheel", "glider", "flag"):
+            pid = (rec.get(field) or {}).get("id")
+            if pid and pid in paths:
+                out[f"{tag}:{field}"] = paths[pid].replace("\\", "/")
+    return out
 
 
 if __name__ == "__main__":

@@ -18,6 +18,27 @@ def _lap_of(t_ms: int, lap_bounds: list[tuple[int, int]]) -> int:
     return len(lap_bounds)
 
 
+def _lap_bounds(run: dict, player: dict, n: int) -> tuple[list, bool]:
+    """Race-elapsed (start, end) per lap, and whether the RESULT CARD supplied
+    them. The card's per-lap times are authoritative and complete; the in-race
+    lap events are a detection that can be missed (a ghost driving through the
+    lap counter, a dark section). When lap events were missed, every coin and
+    mushroom collapsed into lap 1 and the per-lap arrays in the submission were
+    silently wrong — so prefer the card and keep the events as the fallback."""
+    laps = [v for v in (player.get("lapTimesMs") or []) if v is not None]
+    if player.get("lapSumOk") and len(laps) == n:
+        starts, t = [], 0
+        for v in laps:
+            starts.append((t, t + v))
+            t += v
+        return starts, True
+    events = run.get("events") or []
+    starts = [0] + [e["t"] for e in events if e["type"] == "lap"]
+    end = player.get("totalMs") or (events[-1]["t"] if events else 0)
+    return [(starts[i], starts[i + 1] if i + 1 < len(starts) else end + 1)
+            for i in range(len(starts))], False
+
+
 def _loadout(ident: dict | None) -> dict | None:
     if not ident:
         return None
@@ -58,10 +79,7 @@ def run_to_submission(run: dict, *, source: str = "", captured_at_ms: int | None
         return None
     n = run["lapCount"]
     events = run.get("events") or []
-    lap_starts = [0] + [e["t"] for e in events if e["type"] == "lap"]
-    end = player["totalMs"] or (events[-1]["t"] if events else 0)
-    bounds = [(lap_starts[i], lap_starts[i + 1] if i + 1 < len(lap_starts) else end + 1)
-              for i in range(len(lap_starts))]
+    bounds, bounds_from_card = _lap_bounds(run, player, n)
 
     coin_events, coins_per_lap = [], [0] * n
     for e in events:
@@ -128,6 +146,24 @@ def run_to_submission(run: dict, *, source: str = "", captured_at_ms: int | None
         "verification": {
             "lapSumOk": bool(player.get("lapSumOk")),
             "ghostLapSumOk": bool(ghost and ghost.get("lapSumOk")),
+            # how the per-lap split arrays were binned, and whether the in-race
+            # lap detections agree with the card (n-1 crossings are expected;
+            # fewer means laps were missed and, on the fallback path, that the
+            # per-lap arrays are approximate)
+            "lapBounds": "result_card" if bounds_from_card else "lap_events",
+            "lapEventsSeen": sum(1 for e in events if e["type"] == "lap"),
+            "lapEventsExpected": max(0, n - 1),
+            "finishGateMissed": bool(run.get("finishGateMissed")),
+            "goEstimated": bool(run.get("goEstimated")),
+            # set when the arm-time 3/7 decision was overruled later, by the
+            # settled in-race counter or by the result-screen sidebar
+            "lapCountCorrected": run.get("lapCountCorrected"),
+            # loadout fields settled by a golden (a reference captured from this
+            # capture card, matched near-exactly) rather than the generic icons
+            "goldenFields": sorted(
+                f"{who}.{k}" for who, i in (run.get("identity") or {}).items()
+                for k in ("character", "kart", "wheel", "glider", "flag")
+                if (i.get(k) or {}).get("source") == "golden"),
             "method": "livetrial 7seg lap-sum + template state machine",
         },
         "source": {"kind": "livetrial", "input": source, "runIndex": run["run"]},
