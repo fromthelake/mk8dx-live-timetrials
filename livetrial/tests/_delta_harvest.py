@@ -28,6 +28,41 @@ sys.path.insert(0, str(HERE.parent))
 from livetrial import hudtimes as H  # noqa: E402
 
 
+def _delta_contrast(frame) -> float:
+    """Spread of the delta ROI: high when glyphs are rendered strongly, low in
+    the washed-out phase of the pulse or when nothing is on screen."""
+    c = frame[H.DELTA_Y:H.DELTA_Y + H.DELTA_H, H.DELTA_X:H.DELTA_X + H.DELTA_W]
+    if c.size == 0:
+        return 0.0
+    g = cv2.cvtColor(c, cv2.COLOR_BGR2GRAY)
+    import numpy as _np
+    return float(_np.percentile(g, 95) - _np.percentile(g, 20))
+
+
+def H_ms(ms: int) -> str:
+    return f"{ms // 60000}:{ms % 60000 // 1000:02d}.{ms % 1000:03d}"
+
+
+def _value_of(frames: list) -> str | None:
+    from collections import Counter
+    vals = [H.read_clock_time(f) for f in frames]
+    vals = [v for v in vals if v]
+    return Counter(vals).most_common(1)[0][0] if vals else None
+
+
+def _frozen(pairs: list, need: int = 8) -> list:
+    """Frames of the single most-repeated clock value in this window, if it is
+    repeated enough to be a freeze rather than a coincidence."""
+    from collections import Counter
+    vals = [v for v, _ in pairs if v]
+    if not vals:
+        return []
+    val, n = Counter(vals).most_common(1)[0]
+    if n < need:
+        return []
+    return [f for v, f in pairs if v == val]
+
+
 def expected(run: dict) -> list:
     res = run.get("results") or {}
     p = (res.get("player") or {}).get("lapTimesMs")
@@ -43,7 +78,17 @@ def expected(run: dict) -> list:
 
 
 def windows(clip: Path) -> list:
-    """Middle frame of each frozen-lap-time window — the delta is up then."""
+    """Frames of each genuinely FROZEN lap-time window.
+
+    Colour alone is not enough: the clock sits over the track, and sandy or
+    yellow scenery passes the yellow test happily — Wii Daisy Circuit produced
+    17 candidate windows for 2 real deltas, which is why harvested cut-outs
+    showed no delta and were filed under the wrong lap and sign.
+
+    A running clock changes every frame; a reported lap time does not. So a
+    window only counts when the DECODED value is the same across it. That is
+    the discriminator, and colour merely narrows the search.
+    """
     cap = cv2.VideoCapture(str(clip))
     if not cap.isOpened():
         return []
@@ -60,13 +105,16 @@ def windows(clip: Path) -> list:
         if H.clock_is_lap_time(fr):
             if cur is None:
                 cur = []
-            cur.append(fr)
+            cur.append((H.read_clock_time(fr), fr))
         elif cur is not None:
-            if len(cur) >= 8:
-                got.append(cur)
+            w = _frozen(cur)
+            if w:
+                got.append(w)
             cur = None
-    if cur and len(cur) >= 8:
-        got.append(cur)
+    if cur:
+        w = _frozen(cur)
+        if w:
+            got.append(w)
     cap.release()
     return got
 
@@ -89,15 +137,29 @@ def main() -> int:
             if not exp:
                 continue
             wins = windows(clip)
+            # Keep only windows whose frozen value is one of the player's own LAP
+            # times. That drops the final-lap freeze (which shows the TOTAL, not
+            # a lap, and carries no delta) and any survivor of the colour test.
+            # This selects WHICH frames become references; the digit geometry is
+            # never fitted to them, and the clock reader that supplies the value
+            # is independent of the delta reader being calibrated.
+            laps_ms = ((run.get("results") or {}).get("player") or {}).get("lapTimesMs") or []
+            want_clock = {H_ms(v) for v in laps_ms[:-1] if v}
+            wins = [w for w in wins if _value_of(w) in want_clock] or wins
             track = ((run.get("context") or {}).get("trackName") or {}).get("trackId") or "?"
+            if len(wins) != len(exp):
+                # the lap<->window mapping is positional, so a mismatch means a
+                # frame would be filed under the wrong lap AND the wrong sign
+                print(f"  {clip.name}: {len(wins)} freeze window(s) but {len(exp)} "
+                      f"delta(s) predicted — SKIPPED (mapping unsafe)")
+                continue
             for k, want in enumerate(exp):
-                if k >= len(wins):
-                    print(f"  {clip.name}: lap {k+1} predicted {want/1000:+.3f} "
-                          f"but only {len(wins)} window(s) found")
-                    continue
                 w = wins[k]
-                # a frame from the middle of the window, past the fade-in
-                fr = w[len(w) // 2]
+                # The most LEGIBLE frame, not the middle one. The delta pulses,
+                # and the middle of a window often lands in the washed-out white
+                # phase where the glyphs barely clear the background — several
+                # harvested cut-outs showed no delta at all.
+                fr = max(w, key=_delta_contrast)
                 sign = "-" if want < 0 else "+"
                 name = f"{'neg' if want < 0 else 'pos'}_{clip.stem}_lap{k+1}.png"
                 cv2.imwrite(str(OUT / name), fr)

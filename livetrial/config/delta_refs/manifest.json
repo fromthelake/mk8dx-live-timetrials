@@ -8,7 +8,7 @@
   "sign": "+",
   "expectedMs": 3279,
   "expectedText": "+0:03.279",
-  "windowFrames": 45
+  "windowFrames": 27
  },
  {
   "file": "pos_clip_111132_run01_lap2.png",
@@ -19,7 +19,7 @@
   "sign": "+",
   "expectedMs": 155268,
   "expectedText": "+2:35.268",
-  "windowFrames": 50
+  "windowFrames": 19
  },
  {
   "file": "neg_clip_111943_run02_lap1.png",
@@ -30,7 +30,7 @@
   "sign": "-",
   "expectedMs": -109,
   "expectedText": "-0:00.109",
-  "windowFrames": 28
+  "windowFrames": 30
  },
  {
   "file": "pos_clip_111943_run02_lap2.png",
@@ -41,7 +41,7 @@
   "sign": "+",
   "expectedMs": 271,
   "expectedText": "+0:00.271",
-  "windowFrames": 48
+  "windowFrames": 41
  },
  {
   "file": "pos_clip_125256_run01_lap1.png",
@@ -52,7 +52,7 @@
   "sign": "+",
   "expectedMs": 4319,
   "expectedText": "+0:04.319",
-  "windowFrames": 9
+  "windowFrames": 17
  },
  {
   "file": "pos_clip_125256_run01_lap2.png",
@@ -63,7 +63,7 @@
   "sign": "+",
   "expectedMs": 8493,
   "expectedText": "+0:08.493",
-  "windowFrames": 36
+  "windowFrames": 26
  },
  {
   "file": "pos_clip_131839_run01_lap1.png",
@@ -74,7 +74,7 @@
   "sign": "+",
   "expectedMs": 1359,
   "expectedText": "+0:01.359",
-  "windowFrames": 9
+  "windowFrames": 20
  },
  {
   "file": "pos_clip_131839_run01_lap2.png",
@@ -85,7 +85,7 @@
   "sign": "+",
   "expectedMs": 1760,
   "expectedText": "+0:01.760",
-  "windowFrames": 28
+  "windowFrames": 14
  },
  {
   "file": "pos_clip_134516_run01_lap1.png",
@@ -96,7 +96,7 @@
   "sign": "+",
   "expectedMs": 1116,
   "expectedText": "+0:01.116",
-  "windowFrames": 8
+  "windowFrames": 22
  },
  {
   "file": "pos_clip_134516_run01_lap2.png",
@@ -107,7 +107,7 @@
   "sign": "+",
   "expectedMs": 1744,
   "expectedText": "+0:01.744",
-  "windowFrames": 8
+  "windowFrames": 22
  },
  {
   "file": "neg_clip_170429_run02_lap1.png",
@@ -118,7 +118,7 @@
   "sign": "-",
   "expectedMs": -1947,
   "expectedText": "-0:01.947",
-  "windowFrames": 24
+  "windowFrames": 26
  },
  {
   "file": "neg_clip_170429_run02_lap2.png",
@@ -129,7 +129,7 @@
   "sign": "-",
   "expectedMs": -3123,
   "expectedText": "-0:03.123",
-  "windowFrames": 25
+  "windowFrames": 19
  },
  {
   "file": "neg_clip_102507_run01_lap1.png",
@@ -140,7 +140,7 @@
   "sign": "-",
   "expectedMs": -355,
   "expectedText": "-0:00.355",
-  "windowFrames": 14
+  "windowFrames": 35
  },
  {
   "file": "pos_clip_102507_run01_lap2.png",
@@ -151,28 +151,6 @@
   "sign": "+",
   "expectedMs": 787,
   "expectedText": "+0:00.787",
-  "windowFrames": 27
- },
- {
-  "file": "pos_clip_105252_run02_lap1.png",
-  "clip": "clip_105252_run02.mp4",
-  "lap": 1,
-  "track": "track.3ds_rosalinas_ice_world",
-  "cc": "150",
-  "sign": "+",
-  "expectedMs": 13772,
-  "expectedText": "+0:13.772",
-  "windowFrames": 8
- },
- {
-  "file": "pos_clip_105252_run02_lap2.png",
-  "clip": "clip_105252_run02.mp4",
-  "lap": 2,
-  "track": "track.3ds_rosalinas_ice_world",
-  "cc": "150",
-  "sign": "+",
-  "expectedMs": 16428,
-  "expectedText": "+0:16.428",
-  "windowFrames": 9
+  "windowFrames": 29
  }
 ]
