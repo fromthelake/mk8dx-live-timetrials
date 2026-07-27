@@ -99,6 +99,11 @@ def staff_snap_requires_time_proof():
         (dict(cc="150"), "the 200cc time against the 150cc record"),
         (dict(track_id=None), "an unknown track"),
     ]
+    # a COLOUR variant is the same part: the colour follows the character, so
+    # the database's base id and the matcher's variant id agree
+    if not rd.is_staff_ghost(T, C, MS, LAPS,
+                             dict(LOAD, bodyId="body_variant.gold_kart.001_x")):
+        errs.append("a colour variant of the right kart was treated as a mismatch")
     for over, why in checks:
         kw = dict(track_id=T, cc=C, total_ms=MS, lap_times_ms=LAPS, loadout=LOAD)
         kw.update(over)

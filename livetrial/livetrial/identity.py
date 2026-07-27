@@ -626,9 +626,16 @@ class IdentityReader:
             if abs(sum(int(v) for v in laps) - int(total_ms)) > tol_ms:
                 return False
         if loadout:
+            # Compare by BASE part. A vehicle's COLOUR is a function of the
+            # character riding it, not an independent choice, so the database
+            # storing `body.sport_bike` while the matcher reports
+            # `body_variant.sport_bike.001_orange` is agreement, not conflict.
+            # Comparing exact ids here would refuse to canonicalise the name of
+            # a genuine staff ghost — the same mistake the splits exporter made.
+            from .staffsplits import _base
             want = rec.get("loadout") or {}
             for k, v in loadout.items():
-                if v and want.get(k) and v != want[k]:
+                if v and want.get(k) and _base(v) != _base(want[k]):
                     return False
         return True
 
