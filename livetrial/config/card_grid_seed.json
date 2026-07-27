@@ -1,0 +1,483 @@
+{
+ "source": "C:\\Ai\\MK8TimetrialsLiveFeed\\data\\MK8D Time Trials.coco",
+ "cards": {
+  "3lap": {
+   "laps": 3,
+   "file": "2025062717535900_s_jpg.rf.9bCS6aKazkikfJ14fFXS.jpg",
+   "canvas": [
+    1280,
+    720
+   ],
+   "topOwner": "ghost",
+   "card": {
+    "x": 552.0,
+    "y": 133.0,
+    "w": 677.4,
+    "h": 221.1
+   },
+   "bottomDy": 233.0,
+   "bottomDx": 0.0,
+   "groups": {
+    "character_icon": {
+     "n": 1,
+     "x": 572.0,
+     "y0": 143.0,
+     "w": 44.9,
+     "h": 42.4,
+     "pitch": 0.0
+    },
+    "flag_icon": {
+     "n": 1,
+     "x": 937.0,
+     "y0": 146.0,
+     "w": 54.7,
+     "h": 36.7,
+     "pitch": 0.0
+    },
+    "part_icons": {
+     "n": 3,
+     "x": 602.0,
+     "y0": 188.0,
+     "w": 59.7,
+     "h": 48.3,
+     "pitch": 53.0,
+     "residual": {
+      "x_spread": 17.0,
+      "w_spread": 36.7,
+      "h_spread": 14.5,
+      "pitch_spread": 14.0
+     }
+    },
+    "lap_index": {
+     "n": 3,
+     "x": 1020.0,
+     "y0": 210.0,
+     "w": 28.5,
+     "h": 29.3,
+     "pitch": 44.0,
+     "residual": {
+      "x_spread": 0.0,
+      "w_spread": 0.9,
+      "h_spread": 0.2,
+      "pitch_spread": 0.0
+     }
+    },
+    "lap_time": {
+     "n": 3,
+     "x": 1052.0,
+     "y0": 209.0,
+     "w": 129.7,
+     "h": 28.2,
+     "pitch": 44.0,
+     "residual": {
+      "x_spread": 0.0,
+      "w_spread": 0.3,
+      "h_spread": 0.1,
+      "pitch_spread": 0.0
+     }
+    },
+    "total_time": {
+     "n": 1,
+     "x": 1043.0,
+     "y0": 148.0,
+     "w": 157.0,
+     "h": 33.4,
+     "pitch": 0.0,
+     "residual": {
+      "x_spread": 0.0,
+      "w_spread": 0.0,
+      "h_spread": 0.0,
+      "pitch_spread": 0.0
+     }
+    }
+   },
+   "digits": {
+    "lap_time": {
+     "height": 27.3,
+     "numeral_w": 18.8,
+     "sep_w": 6.9,
+     "numeral_w_spread": 0.0,
+     "sep_w_spread": 0.0,
+     "slots": [
+      {
+       "slot": 0,
+       "kind": "num",
+       "x": 1052.0,
+       "w": 18.8,
+       "x_spread": 0.0,
+       "n": 3
+      },
+      {
+       "slot": 1,
+       "kind": "sep",
+       "x": 1071.0,
+       "w": 6.9,
+       "x_spread": 0.0,
+       "n": 3
+      },
+      {
+       "slot": 2,
+       "kind": "num",
+       "x": 1078.0,
+       "w": 18.8,
+       "x_spread": 0.0,
+       "n": 3
+      },
+      {
+       "slot": 3,
+       "kind": "num",
+       "x": 1097.0,
+       "w": 18.8,
+       "x_spread": 0.0,
+       "n": 3
+      },
+      {
+       "slot": 4,
+       "kind": "sep",
+       "x": 1116.0,
+       "w": 6.9,
+       "x_spread": 0.0,
+       "n": 3
+      },
+      {
+       "slot": 5,
+       "kind": "num",
+       "x": 1123.0,
+       "w": 18.8,
+       "x_spread": 0.0,
+       "n": 3
+      },
+      {
+       "slot": 6,
+       "kind": "num",
+       "x": 1142.7,
+       "w": 18.8,
+       "x_spread": 1.0,
+       "n": 3
+      },
+      {
+       "slot": 7,
+       "kind": "num",
+       "x": 1162.0,
+       "w": 18.8,
+       "x_spread": 0.0,
+       "n": 3
+      }
+     ]
+    },
+    "total_time": {
+     "height": 32.8,
+     "numeral_w": 22.0,
+     "sep_w": 7.8,
+     "numeral_w_spread": 0.0,
+     "sep_w_spread": 0.0,
+     "slots": [
+      {
+       "slot": 0,
+       "kind": "num",
+       "x": 1043.0,
+       "w": 22.0,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 1,
+       "kind": "sep",
+       "x": 1067.0,
+       "w": 7.8,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 2,
+       "kind": "num",
+       "x": 1076.0,
+       "w": 22.0,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 3,
+       "kind": "num",
+       "x": 1099.0,
+       "w": 22.0,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 4,
+       "kind": "sep",
+       "x": 1122.0,
+       "w": 7.8,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 5,
+       "kind": "num",
+       "x": 1132.0,
+       "w": 22.0,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 6,
+       "kind": "num",
+       "x": 1155.0,
+       "w": 22.0,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 7,
+       "kind": "num",
+       "x": 1178.0,
+       "w": 22.0,
+       "x_spread": 0.0,
+       "n": 1
+      }
+     ]
+    }
+   }
+  },
+  "7lap": {
+   "laps": 7,
+   "file": "2025062312333400-16851BE00BC6068871FE49D98876D6C5_jpg.rf.GS0IEzEORlNgDqxhRUxi.jpg",
+   "canvas": [
+    1280,
+    720
+   ],
+   "topOwner": "player",
+   "card": {
+    "x": 552.0,
+    "y": 62.0,
+    "w": 677.4,
+    "h": 291.8
+   },
+   "bottomDy": 303.0,
+   "bottomDx": -1.0,
+   "groups": {
+    "character_icon": {
+     "n": 1,
+     "x": 570.0,
+     "y0": 70.0,
+     "w": 44.9,
+     "h": 42.4,
+     "pitch": 0.0
+    },
+    "flag_icon": {
+     "n": 1,
+     "x": 937.0,
+     "y0": 72.0,
+     "w": 54.7,
+     "h": 36.7,
+     "pitch": 0.0
+    },
+    "part_icons": {
+     "n": 3,
+     "x": 601.7,
+     "y0": 154.0,
+     "w": 60.8,
+     "h": 47.6,
+     "pitch": 52.0,
+     "residual": {
+      "x_spread": 20.0,
+      "w_spread": 43.0,
+      "h_spread": 12.5,
+      "pitch_spread": 14.0
+     }
+    },
+    "lap_index": {
+     "n": 7,
+     "x": 1019.4,
+     "y0": 122.0,
+     "w": 28.8,
+     "h": 29.4,
+     "pitch": 32.0,
+     "residual": {
+      "x_spread": 1.0,
+      "w_spread": 0.9,
+      "h_spread": 0.2,
+      "pitch_spread": 2.0
+     }
+    },
+    "lap_time": {
+     "n": 7,
+     "x": 1051.7,
+     "y0": 121.0,
+     "w": 129.7,
+     "h": 28.3,
+     "pitch": 32.0,
+     "residual": {
+      "x_spread": 1.0,
+      "w_spread": 0.3,
+      "h_spread": 0.1,
+      "pitch_spread": 2.0
+     }
+    },
+    "total_time": {
+     "n": 1,
+     "x": 1043.0,
+     "y0": 74.0,
+     "w": 157.0,
+     "h": 33.4,
+     "pitch": 0.0,
+     "residual": {
+      "x_spread": 0.0,
+      "w_spread": 0.0,
+      "h_spread": 0.0,
+      "pitch_spread": 0.0
+     }
+    }
+   },
+   "digits": {
+    "lap_time": {
+     "height": 27.3,
+     "numeral_w": 18.8,
+     "sep_w": 6.9,
+     "numeral_w_spread": 0.0,
+     "sep_w_spread": 0.0,
+     "slots": [
+      {
+       "slot": 0,
+       "kind": "num",
+       "x": 1052.0,
+       "w": 18.8,
+       "x_spread": 0.0,
+       "n": 7
+      },
+      {
+       "slot": 1,
+       "kind": "sep",
+       "x": 1071.0,
+       "w": 6.9,
+       "x_spread": 0.0,
+       "n": 7
+      },
+      {
+       "slot": 2,
+       "kind": "num",
+       "x": 1078.0,
+       "w": 18.8,
+       "x_spread": 0.0,
+       "n": 7
+      },
+      {
+       "slot": 3,
+       "kind": "num",
+       "x": 1097.1,
+       "w": 18.8,
+       "x_spread": 1.0,
+       "n": 7
+      },
+      {
+       "slot": 4,
+       "kind": "sep",
+       "x": 1116.1,
+       "w": 6.9,
+       "x_spread": 1.0,
+       "n": 7
+      },
+      {
+       "slot": 5,
+       "kind": "num",
+       "x": 1123.0,
+       "w": 18.8,
+       "x_spread": 0.0,
+       "n": 7
+      },
+      {
+       "slot": 6,
+       "kind": "num",
+       "x": 1142.0,
+       "w": 18.8,
+       "x_spread": 0.0,
+       "n": 7
+      },
+      {
+       "slot": 7,
+       "kind": "num",
+       "x": 1162.0,
+       "w": 18.8,
+       "x_spread": 0.0,
+       "n": 7
+      }
+     ]
+    },
+    "total_time": {
+     "height": 32.8,
+     "numeral_w": 22.0,
+     "sep_w": 7.8,
+     "numeral_w_spread": 0.0,
+     "sep_w_spread": 0.0,
+     "slots": [
+      {
+       "slot": 0,
+       "kind": "num",
+       "x": 1044.0,
+       "w": 22.0,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 1,
+       "kind": "sep",
+       "x": 1067.0,
+       "w": 7.8,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 2,
+       "kind": "num",
+       "x": 1076.0,
+       "w": 22.0,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 3,
+       "kind": "num",
+       "x": 1099.0,
+       "w": 22.0,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 4,
+       "kind": "sep",
+       "x": 1122.0,
+       "w": 7.8,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 5,
+       "kind": "num",
+       "x": 1132.0,
+       "w": 22.0,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 6,
+       "kind": "num",
+       "x": 1155.0,
+       "w": 22.0,
+       "x_spread": 0.0,
+       "n": 1
+      },
+      {
+       "slot": 7,
+       "kind": "num",
+       "x": 1178.0,
+       "w": 22.0,
+       "x_spread": 0.0,
+       "n": 1
+      }
+     ]
+    }
+   }
+  }
+ }
+}
