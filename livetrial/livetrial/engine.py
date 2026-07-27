@@ -16,6 +16,7 @@ from pathlib import Path
 
 import cv2
 
+from . import hudtimes
 from .templates import Template, TemplateDb
 
 T = "hud_template."
@@ -38,6 +39,8 @@ PAUSE_HOLD_MS = 1500
 # an unrecognised screen. Far beyond any real gap: measured mid-race dropouts on
 # the clip corpus max out at 67 ms.
 LOST_TRACK_MS = 120000
+HUD_FREEZE_FRAMES = 6     # same-value frames that make a freeze, not a tint
+HUD_WINDOW_GAP = 12       # ...and the tint pulses, so bridge short gaps
 
 # GO-signal fallback (see _armed_frame). Measured on the 14-clip corpus with
 # the in-race clock as ground truth: the countdown digits drop below threshold
@@ -631,28 +634,49 @@ class Analyzer:
             if c_next >= 0.66 and self._debounced("lap", r["lap"] + 1, 3, ms):
                 r["lap"] += 1
                 r["events"].append({"t": rel, "type": "lap", "lap": r["lap"]})
-                r["_delta_watch"] = ms + 4000      # the gap shows for ~3 s
 
-        # LAP DELTA — the gap to the ghost, shown centre-screen for ~3 s at the
-        # start of each new lap (ahead = green/white, behind = red/white). The
-        # NUMBER is redundant after the fact (both owners' lap times come off the
-        # result card, so the exact per-lap gap is computed there), but the sign
-        # is live: it is what an overlay shows mid-run, and it is the only gap
-        # signal at all when the ghost card turns out unreadable. Checked only in
-        # the 4 s window after a lap event, so it costs nothing the rest of the
-        # race, and only in ghost mode (a solo run shows no delta).
-        if r.get("_delta_watch") and ms <= r["_delta_watch"]                 and r.get("_delta_lap") != r["lap"]:
-            ld = self.flow.get("lapDelta") or {}
-            best, side = 0.0, None
-            for key in ("ahead", "behind"):
-                for tid in (ld.get(key) or []):
-                    c = m.corr(frame, tid, 1)
-                    if c > best:
-                        best, side = c, key
-            if side and best >= 0.75:
-                r["_delta_lap"] = r["lap"]     # one reading per lap, not per frame
-                r["events"].append({"t": rel, "type": "delta", "lap": r["lap"],
-                                    "side": side, "score": round(float(best), 3)})
+        # LAP TIME + GHOST DELTA — at every non-final lap crossing the game
+        # freezes the clock on that lap's time (yellow) and, in a ghost race,
+        # shows the signed gap centre-screen. Both are read as DIGITS: the delta
+        # templates are mostly transparent, so masked correlation scores 0.87 on
+        # empty scenery and 0.93 on a real delta and cannot discriminate at all.
+        #
+        # Trigger is the FREEZE, not the colour — colour alone fires on sandy
+        # scenery behind the clock (Wii Daisy Circuit: 17 candidate windows for
+        # 2 real deltas), so a window only counts once the decoded value repeats.
+        # The tint also pulses, so short gaps are bridged rather than splitting
+        # one report into fragments that each fall under the threshold.
+        #
+        # NOTE the frame here is RGB (runner.py converts before feed) — reading
+        # the channels as BGR inverts the yellow test and it never fires.
+        #
+        # Cost: one mean over a small crop per frame; the digit decodes run only
+        # inside a window, which is ~3 s per lap.
+        if hudtimes.clock_is_lap_time(frame, is_rgb=True):
+            w = r.setdefault("_hudwin", {"clock": [], "delta": [], "gap": 0})
+            w["gap"] = 0
+            v = hudtimes.read_clock_time(frame, is_rgb=True)
+            if v:
+                w["clock"].append(v)
+            d = hudtimes.read_delta(frame, is_rgb=True)
+            if d:
+                w["delta"].append(d)
+        elif r.get("_hudwin") is not None:
+            r["_hudwin"]["gap"] += 1
+            if r["_hudwin"]["gap"] >= HUD_WINDOW_GAP:
+                w = r.pop("_hudwin")
+                from collections import Counter
+                vals = Counter(w["clock"])
+                val, n = vals.most_common(1)[0] if vals else (None, 0)
+                if val and n >= HUD_FREEZE_FRAMES and r.get("_hud_lap") != r["lap"]:
+                    r["_hud_lap"] = r["lap"]       # one report per lap
+                    r["events"].append({"t": rel, "type": "lapTime", "lap": r["lap"],
+                                        "text": val, "frames": n})
+                    dv = hudtimes.vote(w["delta"], max_dist=1)
+                    if dv:
+                        r["events"].append({"t": rel, "type": "delta", "lap": r["lap"],
+                                            "ms": dv["ms"], "text": dv["text"],
+                                            "side": "behind" if dv["ms"] > 0 else "ahead"})
 
         # mushrooms: count states + use triggers + ring-exit
         for trig, name in ((rules["useTriggers"]["3to2"], "mushroom_use_3to2"),

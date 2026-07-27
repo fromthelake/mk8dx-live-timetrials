@@ -71,29 +71,44 @@ def _crop(frame, x, y, w, h):
     return frame[y:y + h, x:x + w]
 
 
-def _blue_red_ratio(crop) -> float | None:
-    """Mean B/R over the glyph strokes; ~1.0 white, well under 1 for yellow."""
+def _blue_red_ratio(crop, is_rgb: bool = False) -> float | None:
+    """Mean blue/red over the glyph strokes; ~1.0 white, well under 1 for yellow.
+
+    `is_rgb` matters: the ENGINE feeds RGB (runner.py converts before
+    Analyzer.feed), while a frame read straight from cv2 is BGR. Reading the
+    channels the wrong way round inverts this ratio — yellow then scores ABOVE
+    1.0 and the lap-freeze test never fires, which is exactly what happened when
+    this was first wired in.
+    """
     if crop is None or crop.size == 0:
         return None
-    g = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    g = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY if is_rgb else cv2.COLOR_BGR2GRAY)
     m = g >= np.percentile(g, 88)
     if m.sum() < 20:
         return None
     px = crop[m].reshape(-1, 3).astype(np.float32).mean(0)
-    return float(px[0] / max(px[2], 1.0))
+    b, r = (px[2], px[0]) if is_rgb else (px[0], px[2])
+    return float(b / max(r, 1.0))
 
 
-def clock_is_lap_time(frame) -> bool:
+def clock_is_lap_time(frame, is_rgb: bool = False) -> bool:
     """Is the clock currently showing a frozen LAP time (yellow) rather than
     running (white)? The tint pulses, so a caller watching a window should take
     the minimum ratio across it, not a single frame."""
-    br = _blue_red_ratio(_crop(frame, C.ANCHOR_X, C.ANCHOR_Y, C.ANCHOR_W, C.ANCHOR_H))
+    br = _blue_red_ratio(_crop(frame, C.ANCHOR_X, C.ANCHOR_Y, C.ANCHOR_W, C.ANCHOR_H),
+                         is_rgb)
     return br is not None and br < LAP_YELLOW_BR
 
 
-def read_clock_time(frame) -> str | None:
+def _to_bgr(frame, is_rgb: bool):
+    """Contiguous BGR view. Only called inside a freeze window (~3 s a lap), so
+    the copy is negligible against the per-frame budget."""
+    return np.ascontiguousarray(frame[:, :, ::-1]) if is_rgb else frame
+
+
+def read_clock_time(frame, is_rgb: bool = False) -> str | None:
     """M:SS.mmm at the clock anchor — running, frozen lap, or final total."""
-    return C.read_clock(frame)
+    return C.read_clock(_to_bgr(frame, is_rgb))
 
 
 # A 7-segment glyph has SEVEN segments. `detection.sevenSegment` ships nine
@@ -246,7 +261,7 @@ def _read_sign(gray) -> str | None:
     return "+" if stem > bar * float(g.get("stemRatio", 0.55)) else "-"
 
 
-def read_delta(frame) -> dict | None:
+def read_delta(frame, is_rgb: bool = False) -> dict | None:
     """Signed gap to the ghost, or None when the delta is not legible.
 
     Returns {"ms": int (positive = BEHIND), "sign": "+"/"-", "text": "+0:13.772"}.
@@ -254,7 +269,7 @@ def read_delta(frame) -> dict | None:
     # the ROI is CALIBRATED, not constant — cropping at the module defaults
     # while using calibrated columns samples the wrong window entirely
     rx, ry, rw, rh = grid().get("roi", [DELTA_X, DELTA_Y, DELTA_W, DELTA_H])
-    crop = _crop(frame, int(rx), int(ry), int(rw), int(rh))
+    crop = _crop(_to_bgr(frame, is_rgb), int(rx), int(ry), int(rw), int(rh))
     if crop is None:
         return None
     gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY).astype(np.float32)
