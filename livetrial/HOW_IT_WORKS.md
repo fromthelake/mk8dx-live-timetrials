@@ -756,6 +756,35 @@ only; nothing downstream depends on it.**
 
 ---
 
+### 9.1 In-race lap time and ghost delta (`hudtimes.py`)
+
+At every non-final lap crossing the clock FREEZES on that lap's time in yellow,
+and in a ghost race the signed gap appears centre-screen — both for ~3 s. Both
+are now recorded as `lapTime` and `delta` events.
+
+Full reference, including the geometry model and every measured constant:
+**[`config/HUD_TIMES.md`](config/HUD_TIMES.md)**. Calibrate at `/deltagrid`.
+
+The three things worth knowing here:
+
+- **Digits, not templates.** The delta templates (042-045) are mostly
+  transparent, so masked correlation scores 0.87 on EMPTY SCENERY and 0.93 on a
+  real delta — it cannot discriminate. They serve only as the geometry source,
+  the way `041_timer_clock_zero` does for the clock.
+- **The trigger is the freeze, not the colour.** Colour alone fires on sandy
+  scenery behind the clock (17 candidate windows for 2 real deltas on Wii Daisy
+  Circuit), so a window counts only once the decoded value repeats. A running
+  clock changes every frame; a reported time does not.
+- **The engine feeds RGB.** `runner.py` converts before `Analyzer.feed`; a frame
+  read straight from cv2 is BGR. Reading the channels the wrong way round
+  inverts the yellow test, and it then fires on roughly one frame in a thousand
+  — which looks exactly like a control-flow bug and is not one.
+
+These are ENTERTAINMENT-GRADE. The result screen stays the only source of record
+for accepted times; nothing here feeds a run's lap or total times. What it adds
+is live splits during a race, and a gap reading when a ghost card turns out
+unreadable.
+
 ## 10. Recording & clips (`watch.py`)
 
 - **Auto-clip per run**: recording starts on ARM/RACING with a **~15 s pre-roll**
