@@ -233,7 +233,10 @@ def read_delta(frame) -> dict | None:
 
     Returns {"ms": int (positive = BEHIND), "sign": "+"/"-", "text": "+0:13.772"}.
     """
-    crop = _crop(frame, DELTA_X, DELTA_Y, DELTA_W, DELTA_H)
+    # the ROI is CALIBRATED, not constant — cropping at the module defaults
+    # while using calibrated columns samples the wrong window entirely
+    rx, ry, rw, rh = grid().get("roi", [DELTA_X, DELTA_Y, DELTA_W, DELTA_H])
+    crop = _crop(frame, int(rx), int(ry), int(rw), int(rh))
     if crop is None:
         return None
     gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY).astype(np.float32)
