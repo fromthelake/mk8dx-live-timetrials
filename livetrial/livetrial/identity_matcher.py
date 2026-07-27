@@ -308,14 +308,128 @@ def _shift(img: np.ndarray, dx: int, dy: int) -> np.ndarray:
     return cv2.warpAffine(img, m, (img.shape[1], img.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
-def _scores(q: np.ndarray, rgb: np.ndarray, mask: np.ndarray, masksum: np.ndarray, offsets) -> np.ndarray:
+def _scores(q: np.ndarray, rgb: np.ndarray, mask: np.ndarray, masksum: np.ndarray, offsets,
+            gains: np.ndarray | None = None) -> np.ndarray:
     best = None
     for dx, dy in offsets:
         sq = _shift(q, dx, dy) if (dx or dy) else q
-        d = np.abs(rgb - sq[None]).sum(3)
+        if gains is None:
+            d = np.abs(rgb - sq[None]).sum(3)
+        else:
+            d = np.abs(rgb - np.clip(sq[None] * gains[:, None, None, None], 0.0, 1.0)).sum(3)
         s = 1.0 - (d * mask).sum((1, 2)) / (masksum * 3.0 + 1e-6)
         best = s if best is None else np.maximum(best, s)
     return best
+
+
+# SHAPE (alpha cut-out) evidence — implemented, measured, DEFAULT OFF.
+#
+# The reference PNGs are cut-outs: a Mario silhouette is not a Yoshi silhouette,
+# and the colour score never uses that. The blocker is that the QUERY has no
+# alpha — it has to be recovered from the frame, and that only works on an
+# OPAQUE card:
+#
+#   player card (opaque yellow) : recovered 2112 px vs true mask 1974 px
+#                                -> IoU 0.929, true part ranked #1
+#   ghost card  (TRANSLUCENT)   : recovered 2380 px vs true mask 1582 px
+#                                -> IoU 0.362, true part ranked #218
+#
+# Through a translucent card "differs from the card colour" also catches the
+# race scene showing through, so the recovered cut-out over-segments by ~50% and
+# the IoU then favours whichever template is biggest/smallest by accident.
+# Measured end-to-end, shape makes things WORSE:
+#   as a 30% blend  : 86/87 real-frame labels (flips Buggybud -> GLA on a ghost)
+#   as a tie-break  : bodies 245->230 clean, gliders 62->59, tires 22->21 with a
+#                     cross-base misrank appearing (the serious kind)
+# versus 87/87 and 245/22/62 with it off.
+#
+# This is NOT a dead end: with GOLDEN templates captured from the capture card
+# itself (same renderer, same scale, card blend included) no recovery is needed
+# — the shape is then exact and comes for free in the pixel comparison. Until
+# then the code stays here, off, so the finding is not re-litigated.
+# Set MK8_SHAPE_WEIGHT to experiment.
+SHAPE_WEIGHT = float(os.environ.get("MK8_SHAPE_WEIGHT", "0.0"))
+SHAPE_TOL = 0.10          # |q - card background| beyond this = icon pixel
+SHAPE_MIN_FG = 0.03       # sanity band on the recovered cut-out (fraction of box)
+SHAPE_MAX_FG = 0.92
+SHAPE_TIE = float(os.environ.get("MK8_SHAPE_TIE", "0.03"))   # colour gap under which shape decides
+
+
+def _query_cutout(q: np.ndarray, mask: np.ndarray) -> np.ndarray | None:
+    """The QUERY's own cut-out, recovered without an alpha channel.
+
+    Pixels that NO candidate silhouette can ever occupy are card background by
+    construction, so their median is a robust background estimate even when the
+    icon touches the slot edge; everything far enough from it is icon. This is
+    what makes the reference alpha shape usable as evidence: a Mario cut-out and
+    a Yoshi cut-out differ, and comparing them only works if we know which
+    pixels the frame itself considers icon."""
+    outside = ~(mask > 0.5).any(0)
+    if outside.sum() < 24:
+        return None
+    bg = np.median(q[outside], axis=0)
+    fg = np.abs(q - bg[None, None]).sum(2) > SHAPE_TOL * 3.0
+    frac = float(fg.mean())
+    if frac < SHAPE_MIN_FG or frac > SHAPE_MAX_FG:
+        return None       # crop is all background or all icon: no shape signal
+    return fg
+
+
+def _shape_scores(fg: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """IoU of each candidate's alpha cut-out with the query's recovered one."""
+    m = mask > 0.5
+    inter = (m & fg[None]).sum((1, 2)).astype(np.float32)
+    union = (m | fg[None]).sum((1, 2)).astype(np.float32)
+    return inter / np.maximum(union, 1.0)
+
+
+def _edge_scores(q: np.ndarray, rgb: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Correlation of the query's edge magnitude with each candidate's CUT-OUT
+    EDGE (the alpha boundary) — shape evidence that needs no segmentation.
+
+    Gradients are contrast-normalised by the correlation, so a dimmed ghost icon
+    still shows its outline where the reference says the outline is; that is the
+    part of the shape signal that survives the translucent card, unlike a
+    thresholded silhouette."""
+    g = cv2.cvtColor((np.clip(q, 0, 1) * 255).astype(np.uint8), cv2.COLOR_RGB2GRAY).astype(np.float32)
+    eq = cv2.magnitude(cv2.Sobel(g, cv2.CV_32F, 1, 0, 3), cv2.Sobel(g, cv2.CV_32F, 0, 1, 3))
+    eq = (eq - eq.mean()).ravel()
+    nq = float(np.sqrt((eq * eq).sum())) or 1.0
+    out = np.zeros(len(rgb), np.float32)
+    for i in range(len(rgb)):
+        a = (mask[i] > 0.5).astype(np.float32)
+        er = cv2.magnitude(cv2.Sobel(a, cv2.CV_32F, 1, 0, 3), cv2.Sobel(a, cv2.CV_32F, 0, 1, 3))
+        er = (er - er.mean()).ravel()
+        nr = float(np.sqrt((er * er).sum())) or 1.0
+        out[i] = float((eq * er).sum() / (nq * nr))
+    return out
+
+
+def _per_template_gains(q: np.ndarray, rgb: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Brightness alignment PER CANDIDATE, measured inside that candidate's own
+    cut-out (its alpha mask) on both sides.
+
+    The old code used ONE pooled gain: the mean of every candidate template
+    divided by the mean of the WHOLE crop — card background included. Two things
+    break on a real card:
+
+      * the crop mean is dominated by the card, not the icon. On the bright
+        yellow player card the gain clamps to its 0.6 floor and darkens the icon
+        by ~37%, so its colours no longer match its own template. Measured on a
+        real Peach card: the true body (Koopa Clown) fell to rank 11 and Master
+        Cycle won; without the gain the same crop ranks Koopa Clown #1 at 0.797.
+        Same story on a Funky Monster tyre (rank 5, Ancient won).
+      * the pooled reference mean depends on WHICH OTHER CANDIDATES are in the
+        pool, so the score of a candidate moved when unrelated ones were added
+        or removed (measured: rank 11 pool-wide vs rank 1 on the character
+        subset for the same crop). A scoring function must not do that.
+
+    Per-candidate gain is what `_char_achromatic_rerank` (King Boo) and
+    `_tire_button_rescue` (Button tyre) already did by hand as after-the-fact
+    rescues; doing it in the scorer removes the reason those rescues existed."""
+    qm = (q[None] * mask[..., None]).sum((1, 2, 3)) / (mask.sum((1, 2)) * 3.0 + 1e-6)
+    rm = (rgb * mask[..., None]).sum((1, 2, 3)) / (mask.sum((1, 2)) * 3.0 + 1e-6)
+    return np.clip(rm / np.maximum(qm, 1e-4), 0.6, 1.8).astype(np.float32)
 
 
 def _gain_normalize(q: np.ndarray, ref_mean: float) -> np.ndarray:
@@ -356,10 +470,33 @@ def identify_crop(
     rgb, mask, masksum = g["rgb"][idx], g["mask"][idx], g["masksum"][idx]
     q_raw = q  # PRE-gain: de tinthoek-refinement moet de rauwe kleuren zien
     # (gain-clipping roteert de tint: gedimd oranje x1.5 clipt R => geel)
-    if gain_correct:
-        ref_mean = float((rgb * mask[..., None]).sum() / (mask.sum() * 3.0 + 1e-6))
-        q = _gain_normalize(q, ref_mean)
-    s = _scores(q, rgb, mask, masksum, offsets)
+    gains = _per_template_gains(q, rgb, mask) if gain_correct else None
+    s = _scores(q, rgb, mask, masksum, offsets, gains)
+    # SHAPE: the reference PNGs are cut-outs — a Mario silhouette is not a Yoshi
+    # silhouette — but the colour score only ever samples INSIDE each candidate's
+    # own alpha, so the cut-out itself was never evidence. A candidate whose
+    # silhouette sits inside the true icon is scored on pixels that all match and
+    # pays nothing for the icon area it fails to cover. Adding the IoU of the
+    # candidate's alpha with the query's recovered cut-out makes shape count.
+    # Applied as a TIE-BREAK, not a blend. Measured on 87 real-frame labels: a
+    # flat 30% IoU blend scores 86/87 (it flips a Buggybud to a GLA on a ghost
+    # card) because the query's cut-out has to be RECOVERED — on a dim
+    # translucent card the threshold under-segments the icon, and IoU then
+    # rewards the SMALLER silhouette. Where colour is already decisive that
+    # noise can only hurt, so shape is consulted only when the top candidates
+    # are within SHAPE_TIE of each other, which is exactly where the cut-out is
+    # the deciding evidence.
+    if SHAPE_WEIGHT > 0.0 and len(s) > 1:
+        order0 = np.argsort(s)[::-1]
+        if float(s[order0[0]]) - float(s[order0[1]]) <= SHAPE_TIE:
+            fg = _query_cutout(q, mask)
+            if fg is not None:
+                near = [i for i in order0 if float(s[order0[0]]) - float(s[i]) <= SHAPE_TIE]
+                sh = _shape_scores(fg, mask[near])
+                edge = _edge_scores(q, rgb[near], mask[near])
+                s = s.copy()
+                for k, i in enumerate(near):
+                    s[i] += SHAPE_WEIGHT * (0.5 * float(sh[k]) + 0.5 * float(edge[k]))
     order = np.argsort(s)[::-1]
     # Achromatische-winnaar-guard: een (bijna-)kleurloos sjabloon (sat<=0.06,
     # bv. Metal Mario) mag niet winnen van een duidelijk GEKLEURDE crop
@@ -448,7 +585,12 @@ def identify_crop(
             if pick is not None:
                 rid = g["ids"][pick]
             else:
-                ds = _scores(q, g["rgb"][kandidaten], np.broadcast_to(dmask, (len(kandidaten),) + dmask.shape), np.full(len(kandidaten), dsum), [(0, 0)])
+                kmask = np.broadcast_to(dmask, (len(kandidaten),) + dmask.shape)
+                # same per-candidate brightness alignment as the main score,
+                # measured here on the family's diagnostic pixels
+                kgains = _per_template_gains(q, g["rgb"][kandidaten], kmask) if gain_correct else None
+                ds = _scores(q, g["rgb"][kandidaten], kmask,
+                             np.full(len(kandidaten), dsum), [(0, 0)], kgains)
                 fbest = int(np.argmax(ds))
                 rid = g["ids"][kandidaten[fbest]]
     # sibling-paar (villager m/v): vormidentiek, alleen haarKLEUR verschilt —

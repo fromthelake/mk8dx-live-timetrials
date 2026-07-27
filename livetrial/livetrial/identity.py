@@ -32,6 +32,7 @@ CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
 
 os.environ.setdefault("MK8_CLEAN_ASSETS_ROOT", str(REPO_ROOT / "MK8DX Clean Assets"))
 
+from . import golden as gold  # noqa: E402
 from . import identity_matcher as cam  # noqa: E402
 
 KINDS = ("character", "kart", "wheel", "glider", "flag")
@@ -165,7 +166,7 @@ def _tire_button_rescue(work, box, res, *, bright_min=0.42, warm_min=0.17, flip=
     re-scores (self-audit: Klassiek 0.876 vs Knopen 0.836, Button rank 11).
 
     _tire_disambiguate cannot help (Button is not in its tie set), so this mirrors
-    _flag_white_rerank's full-pool recovery instead of a near-tie re-score. Two
+    _flag_grid_rerank's full-pool recovery instead of a near-tie re-score. Two
     decisive gates keep it razor-narrow:
       1. the QUERY crop must carry Button's bright+warm signature over Button's
          own mask region (mean brightness >= bright_min AND R-B >= warm_min) — a
@@ -230,6 +231,87 @@ def _tire_button_rescue(work, box, res, *, bright_min=0.42, warm_min=0.17, flip=
 
 
 _FLAG_GRID = (4, 6)  # rows x cols of the coarse colour-position grid
+
+# Player name strip -> character. See _name_strip_override for why a margin is
+# required, and _read_card for why the icon outranks it.
+NAME_FUZZY_MIN = 0.78     # text gate: how close the OCR must be to a real name
+NAME_FUZZY_MARGIN = 0.06  # ...and how much it must beat any OTHER character by
+# The icon is the primary read (self-audit: 79/79, 0 cross-base misranks; real
+# cards score margin 0.066-0.104). The name strip garbles ~70% of the time
+# ('3owser', 'Jeach', 'sahelle'), so it may only overrule an icon that is itself
+# undecided — well below every margin observed on a real card.
+NAME_OVERRIDE_MAX_ICON_MARGIN = 0.04
+
+# Calibrated result-card geometry (config/card_grid.json, documented in
+# config/CARD_GRID.md). It rides on production's per-frame card localisation
+# rather than replacing it: the lap-index probe still finds the card every
+# frame — which is what absorbs capture jitter and the 30 px new-ghost shift —
+# and only the WITHIN-CARD offsets come from the grid, translated by the
+# measured constant between the two card conventions.
+#
+# Benchmarked over 290 icon slots on 58 real cards (tests/_grid_benchmark.py):
+# slots with a cross-base margin under 0.03 fell from 73 to 7, the mean margin
+# rose 0.0895 -> 0.1263 and the 10th percentile 0.0097 -> 0.0360. Fixed absolute
+# origins (no per-frame localisation) were tried too and are NOT used: they
+# score worse than production at the tail because any jitter mis-anchors them.
+_GRID_CACHE: dict = {}
+
+
+def _card_grid() -> dict:
+    if "g" not in _GRID_CACHE:
+        try:
+            _GRID_CACHE["g"] = json.loads(
+                (CONFIG_DIR / "card_grid.json").read_text(encoding="utf-8"))
+        except Exception:
+            _GRID_CACHE["g"] = {}
+    return _GRID_CACHE["g"]
+
+
+def _grid_slots(laps: str, slot: str):
+    """Within-card slot boxes from the calibrated grid, already translated onto
+    the card box identity.py finds. `slot` is 'top' or 'bottom' — the anchor
+    differs by ~2 px between them because the grid's bottomDy and production's
+    measured card spacing disagree by that much."""
+    g = _card_grid()
+    mode = "7lap" if laps == "7laps" else "3lap"
+    c = (g.get("cards") or {}).get(mode)
+    if not c:
+        return None
+    dx, dy = ((g.get("productionAnchor") or {}).get(mode) or {}).get(slot, (0, 0))
+    p = c["icons"]["parts"]
+    out = {"character": (c["icons"]["character"]["x"] + dx, c["icons"]["character"]["y"] + dy,
+                         c["icons"]["character"]["w"], c["icons"]["character"]["h"]),
+           "flag": (c["icons"]["flag"]["x"] + dx, c["icons"]["flag"]["y"] + dy,
+                    c["icons"]["flag"]["w"], c["icons"]["flag"]["h"])}
+    for i, nm in enumerate(("kart", "wheel", "glider")):
+        out[nm] = (p["x"] + dx, p["y0"] + i * p["pitch"] + dy, p["w"], p["h"])
+    return out
+
+
+# Set MK8_CARD_GRID=0 to fall back to the database detection offsets.
+USE_CARD_GRID = os.environ.get("MK8_CARD_GRID", "1") not in ("0", "false", "False")
+
+# Console language, most-preferred first. The card prints names in the SWITCH's
+# language, and the DB carries 14 locales — so with no hint the vocabulary is
+# 668 strings of which 232 sit within the fuzzy gate of a name belonging to a
+# DIFFERENT character (`aldeana`/`aldeano`, `bewohner`/`bewohnerin`, the whole
+# Birdo colour set). Naming the console language collapses that pool to the ~90
+# strings that can actually be on screen.
+#
+# It is a PREFERENCE, not a filter: an unset or wrong value must not break
+# reading, so a confident hit in the preferred locales wins and anything else
+# falls back to the full pool. Note this belongs HERE and not at the OCR call —
+# measured, adding 'nl' to easyocr alongside 'en' made character-name reads
+# WORSE (21/27 -> 18/27), because a second language model competes on the same
+# glyphs. Language helps the lookup, not the pixels.
+PREFERRED_LOCALES: list[str] = [s.strip() for s in
+                                os.environ.get("MK8_LOCALES", "").split(",") if s.strip()]
+
+
+def set_locales(locales) -> None:
+    """Set the console language order (e.g. ['nl-NL', 'en-US'])."""
+    global PREFERRED_LOCALES
+    PREFERRED_LOCALES = [str(s) for s in (locales or []) if s]
 
 
 def _flag_grid_feature(rgb01, mask, gr, gc):
@@ -307,10 +389,9 @@ def _flag_disambiguate(work, box, res, *, margin=0.06, flip=0.04):
     return out
 
 
-def _flag_white_rerank(work, box, res, *, sat_max=0.35, flip=0.05):
-    """Recover a mostly-white / pale flag (Japan, South Korea, Cyprus, Israel)
-    that the gain-normalised whole-box masked-RGB drops out of the candidate set
-    ENTIRELY (not just a near-tie).
+def _flag_grid_rerank(work, box, res, *, flip=0.03):
+    """Recover ANY flag the whole-box masked-RGB drops out of the candidate set
+    entirely (not just a near-tie) — pale flags, and structured ones.
 
     A near-white flag has a high crop mean; identify_crop's pooled gain-
     normalisation floors the gain and washes the white toward mid-grey, so the
@@ -318,15 +399,24 @@ def _flag_white_rerank(work, box, res, *, sat_max=0.35, flip=0.05):
     top-12 (measured on the realistic self-audit: Japan / South Korea / Cyprus
     -> Mauritania / Botswana, self not even ranked; Israel -> El Salvador).
     _flag_disambiguate cannot help — it only re-scores the near-tie, and the true
-    flag is not in it. The coarse colour-POSITION grid, however, still nails
-    these flags (Japan grid 0.933, self #1 by >=0.045 over the WHOLE pool). So
-    when the QUERY crop is mostly white (mean saturation <= sat_max) — which the
-    in-game flags that actually appear are NOT (NL/GB/DE/FR sit at 0.44-0.57) —
-    re-score the FULL flag pool on the grid and flip to the grid winner only when
-    it beats the whole-box winner's grid score decisively (>= flip). The grid is
-    reliable across the whole pool (self #1 for every flag), so any already-
-    correct low-sat read is kept correct. Scoped to the flag field;
-    identity_matcher's core is untouched."""
+    flag is often not IN that tie. Measured on a real Union Jack card
+    (`timetrials_tests.mp4`, ghost "Nin*Chris"): Morocco won the whole box at
+    0.737 with `country.gb` ranked **40th at 0.658** — 0.079 adrift, outside the
+    0.06 tie window, so the tiebreak never saw it. This is structural, not a
+    wash artefact: on a 50x32 crop the Union Jack's diagonals and cross are
+    high-frequency, so a sub-pixel misalignment makes red land on white and the
+    per-pixel |dRGB| explodes, while a FLAT flag (Morocco, plain red field)
+    stays cheap everywhere. Flat flags therefore win structured ones on
+    whole-box scoring.
+
+    The coarse colour-POSITION grid does not care about sub-pixel alignment and
+    nails both cases (Union Jack: `gb` 0.890 vs Morocco 0.759 — a 0.131 margin;
+    Japan grid 0.933, self #1 by >=0.045 over the WHOLE pool). It is reliable
+    across the pool (self #1 for every flag), so it now runs on EVERY flag read
+    rather than only pale ones — the decisiveness gate (>= flip) is what keeps
+    already-correct reads untouched: on the same frame the player's Netherlands
+    flag has the grid agreeing with the whole box (0.934, top-1), so nothing
+    flips. Scoped to the flag field; identity_matcher's core is untouched."""
     st = cam._ensure_loaded()
     g = st["groups"]["flags"]
     idmap = {rid: i for i, rid in enumerate(g["ids"])}
@@ -336,9 +426,6 @@ def _flag_white_rerank(work, box, res, *, sat_max=0.35, flip=0.05):
     qx, qy = int(round(x)) + dx, int(round(y)) + dy
     q = work[qy:qy + th, qx:qx + tw]
     if q.shape[:2] != (th, tw):
-        return res
-    sat = float(cv2.cvtColor(q, cv2.COLOR_BGR2HSV)[:, :, 1].mean()) / 255.0
-    if sat > sat_max:
         return res
     rgbs, m3s, _ = cam._sized_group("flags", tw, th)
     gr, gc = _FLAG_GRID
@@ -355,7 +442,7 @@ def _flag_white_rerank(work, box, res, *, sat_max=0.35, flip=0.05):
     if winner == base or gscore[winner] - gscore.get(base, 0.0) < flip:
         return res
     out = cam.identify_crop_search(work, box, "flags", subset_ids=[winner], search=1)
-    out["flag_white_rerank"] = True
+    out["flag_grid_rerank"] = True
     return out
 
 
@@ -457,6 +544,9 @@ class IdentityReader:
     def __init__(self, easyocr_reader=None):
         self._reader = easyocr_reader
         self._char_names = None
+        self._char_disp = {}
+        self._staff = None
+        self._staff_rec = None
         from .results import _LapIndexProbe
         self._probe = _LapIndexProbe()
 
@@ -467,55 +557,235 @@ class IdentityReader:
         return (x1, y1, x2, y1 + self._CARD_HEIGHT[k])
 
     # -- name strip (player) ------------------------------------------------
-    def _character_names(self):
+    def _character_names(self, locales=None):
+        """lower(name) -> character id. `locales` restricts the vocabulary to
+        those console languages; None means every locale in the database."""
         if self._char_names is None:
             db = cam._ensure_loaded()["db"] if "db" in cam._ensure_loaded() else None
-            names = {}
             db = db or cam._load_db()
-            for c in db["collections"]["characters"]:
-                for nm in c["names"].values():
-                    names[nm.lower()] = c["id"]
-            for v in db["relationships"]["characterVariants"]:
-                for nm in v["names"].values():
-                    names[nm.lower()] = v["id"]
-            self._char_names = names
-        return self._char_names
+            per: dict[str, dict] = {}
+            disp: dict[str, str] = {}
+            entries = list(db["collections"]["characters"]) + \
+                list(db["relationships"]["characterVariants"])
+            for c in entries:
+                for loc, nm in c["names"].items():
+                    per.setdefault(loc, {})[nm.lower()] = c["id"]
+                    disp[nm.lower()] = nm
+            self._char_names = per
+            self._char_disp = disp
+        per = self._char_names
+        if not locales:
+            out = {}
+            for d in per.values():
+                out.update(d)
+            return out
+        out = {}
+        for loc in locales:
+            out.update(per.get(loc, {}))
+        return out
+
+    def is_staff_ghost(self, track_id, cc, total_ms, lap_times_ms=None,
+                       loadout=None, tol_ms: int = 0) -> bool:
+        """Proof, not resemblance: is this ghost the Nintendo staff ghost?
+
+        Names cannot settle it — a player may call themselves anything,
+        including one edit from a staff name — so the record must. Three
+        independent facts have to agree, and any one of them missing is a NO:
+
+        1. **Total time** equals the database staff time for this course+cc.
+           Exact, `tol_ms=0`: measured on a real 200cc Mario Kart Stadium run
+           the ghost card OCR'd 81984 ms and the database holds 81984 ms — the
+           same millisecond by two unrelated paths (7-segment decode vs the
+           record table).
+        2. **Lap times** are present and sum to that total. The staff entries
+           carry NO lap splits (world records do; staff records do not), so
+           there is nothing to compare them against — what the laps prove is
+           that the total is a corroborated read rather than one lone number
+           that happened to land on a known value.
+        3. **Loadout** matches the staff loadout the database stores for this
+           entry (200cc MKS: Gold Mario / Gold Kart / Gold Wheels / Gold
+           Glider). Only the fields the caller supplies are checked, so this
+           can be skipped on the first read and applied once identity is known.
+        """
+        if not track_id or total_ms is None:
+            return False
+        if self._staff_rec is None:
+            db = cam._load_db()
+            it = db["collections"]["nintendoStaffTimes"]
+            items = it["items"] if isinstance(it, dict) and "items" in it else it
+            self._staff_rec = {(x.get("trackId"), str(x.get("mode"))): x for x in items}
+        rec = self._staff_rec.get((track_id, str(cc)))
+        if not rec or rec.get("timeMs") is None:
+            return False
+        if abs(int(total_ms) - int(rec["timeMs"])) > tol_ms:
+            return False
+        if lap_times_ms is not None:
+            laps = [v for v in lap_times_ms if v is not None]
+            if len(laps) != len(lap_times_ms) or not laps:
+                return False
+            if abs(sum(int(v) for v in laps) - int(total_ms)) > tol_ms:
+                return False
+        if loadout:
+            want = rec.get("loadout") or {}
+            for k, v in loadout.items():
+                if v and want.get(k) and v != want[k]:
+                    return False
+        return True
+
+    def _staff_names(self):
+        """The 31 distinct Nintendo staff-ghost names, from the database."""
+        if self._staff is None:
+            db = cam._load_db()
+            it = db["collections"]["nintendoStaffTimes"]
+            items = it["items"] if isinstance(it, dict) and "items" in it else it
+            self._staff = sorted({x["playerName"] for x in items if x.get("playerName")})
+        return self._staff
+
+    def _staff_name_snap(self, raw: str | None) -> str | None:
+        """A ghost name is free text — EXCEPT when it is a staff ghost, and then
+        it comes from a closed 31-name set the database already holds.
+
+        The star in 'Nin*Joost' has no stable OCR: across real cards it came
+        back as a space, `k`, `^` and `'`. Rather than grow a regex per glyph,
+        match the whole string against the known set. Measured on every staff
+        read we have, the correct name wins by 0.111-0.363 while real human
+        profile names ('Volkert', 'Bas', 'BAwSer') top out at 0.353 — far under
+        the gate, so a human ghost is never rewritten into a staff one.
+        """
+        if not raw or len(raw) < 4:
+            return None
+        V = self._staff_names()
+        scored = sorted(((difflib.SequenceMatcher(None, raw.lower(), v.lower()).ratio(), v)
+                         for v in V), key=lambda t: -t[0])
+        if not scored or scored[0][0] < NAME_FUZZY_MIN:
+            return None
+        if len(scored) > 1 and scored[0][0] - scored[1][0] < NAME_FUZZY_MARGIN:
+            return None
+        return scored[0][1]
 
     def _read_name_strip(self, bgr, card_box) -> str | None:
         """OCR the card's name strip (top row, right of the character icon).
-        The player card shows the CHARACTER name; the ghost card shows the
-        ghost's USER name (e.g. 'Nin*Chris')."""
+        The player card shows the CHARACTER name; the ghost card shows the other
+        player's PROFILE name (e.g. 'Nin*Sophia' for a Nintendo staff ghost).
+
+        The ROI is measured, not estimated. Against the card's own width the
+        icon ends at 10%, the name starts at ~10%, the flag begins at 57% and
+        the time at 70%. The strip used to be 11%..58%, which was wrong at BOTH
+        ends: 11% sliced through the first glyph (so 'Isabelle' OCR'd as
+        'sahelle' and every staff ghost's 'Nin*' read as 'Vin*'), and 58% ran
+        past the card into the racetrack — the ghost card is translucent, so a
+        trackside billboard landed in the crop and 'Nin*Sophia' came back as
+        'Vin;~Sophia GOLDENW'. Measured over all 27 end-screen stills, moving to
+        9%..50% takes exact player-name reads from 1/27 to 21/27 and trackside
+        junk from 1/27 to 0.
+
+        Deliberately NOT thresholded. Binarising was the obvious next step and
+        it loses: a mask built from the measured glyph colours (ghost font
+        [234,235,230], player font on the yellow card [52,105,102]) scored
+        15/27 against raw pixels' 21/27, inventing errors like 'Yashi' and
+        'Bawse'. easyocr is a CNN over natural images, so the anti-aliased edges
+        a binary image destroys are exactly what it reads. A plain 2x upsample
+        is the only preprocessing that pays (fuzzy 0.975 -> 0.978).
+        """
         if self._reader is None:
             return None
         x1, y1, x2, y2 = card_box
         cw = x2 - x1
-        strip = bgr[y1 + 4:y1 + 44, x1 + int(cw * 0.11):x1 + int(cw * 0.58)]
+        strip = bgr[y1 + 2:y1 + 46, x1 + int(cw * 0.09):x1 + int(cw * 0.50)]
         if strip.size == 0:
             return None
+        strip = cv2.resize(strip, (strip.shape[1] * 2, strip.shape[0] * 2),
+                           interpolation=cv2.INTER_CUBIC)
         try:
             res = self._reader.readtext(strip)
         except Exception:
             return None
-        raw = " ".join(t[1] for t in res).strip()
+        if not res:
+            return None
+        # Keep only the leftmost CONTIGUOUS run of detections. The name is
+        # anchored at the left; anything beyond a wide gap is scenery showing
+        # through the translucent card, never part of the name. This is the
+        # belt to the ROI's braces — it holds even if a long profile name
+        # forces the crop wider one day.
+        boxes = sorted((min(p[0] for p in b), max(p[0] for p in b), t) for b, t, _ in res)
+        keep = [boxes[0]]
+        for b in boxes[1:]:
+            if b[0] - keep[-1][1] > 0.25 * strip.shape[1]:
+                break
+            keep.append(b)
+        raw = " ".join(b[2] for b in keep).strip()
         # the Nintendo star in ghost names ('Nin*Chris') OCRs as ~ / * / #
         # (same lesson as the camera app's 'Nin*Alice' symbol merge)
         raw = re.sub(r"(?<=\w)\s*[~*#=+]\s*(?=\w)", "★", raw)
         return raw if len(raw) >= 2 else None
 
-    def _name_strip_override(self, raw: str | None) -> tuple[str, float] | None:
-        """The player card's name IS the character name — authoritative when
-        fuzzy >= 0.78 (APK text gate)."""
+    def _name_strip_override(self, raw: str | None) -> tuple[str, float, str] | None:
+        """Resolve the player card's name strip to a character.
+
+        The player card shows the CHARACTER name (the ghost card shows the other
+        player's profile name), so this is a closed vocabulary — but a large and
+        treacherous one: the DB carries every locale, 668 strings, and 232 of
+        them sit within the 0.78 gate of a name belonging to a DIFFERENT
+        character. Almost all of those are cross-language near-twins where the
+        text is nearly identical and the ICON is definitive: `aldeana`/`aldeano`
+        (Villager female/male in Spanish), `bewohner`/`bewohnerin` in German,
+        and the whole Birdo colour set, where the distinguishing fact is a
+        COLOUR the icon reads directly and the text only names.
+
+        So a bare "closest string wins" is not safe here. Require the winner to
+        beat the best runner-up that maps to a DIFFERENT character by
+        NAME_FUZZY_MARGIN — the same all-or-nothing shape used for the ghost
+        row, the golden library and template discrimination. An ambiguous strip
+        resolves to nothing rather than to a coin flip.
+
+        Returns (character_id, ratio, display_name) — the display name is the
+        matched vocabulary entry in its ORIGINAL casing and language, so a card
+        rendered in Dutch reports the Dutch spelling rather than an English one.
+        """
         if not raw or len(raw) < 3:
             return None
-        names = self._character_names()
-        hit = difflib.get_close_matches(raw.lower(), list(names), n=1, cutoff=0.78)
-        if hit:
-            ratio = difflib.SequenceMatcher(None, raw.lower(), hit[0]).ratio()
-            return names[hit[0]], ratio
-        return None
+        q = raw.lower()
+
+        def best_in(names):
+            if not names:
+                return None
+            scored = sorted(((difflib.SequenceMatcher(None, q, k).ratio(), k) for k in names),
+                            key=lambda t: -t[0])
+            ratio, key = scored[0]
+            if ratio < NAME_FUZZY_MIN:
+                return None
+            cid = names[key]
+            rival = next((r for r, k in scored if names[k] != cid), 0.0)
+            if ratio - rival < NAME_FUZZY_MARGIN:
+                return None      # two different characters equally plausible
+            return cid, ratio, self._char_disp.get(key, key)
+
+        # console language first, whole database as the fallback
+        return (best_in(self._character_names(PREFERRED_LOCALES))
+                or best_in(self._character_names(None)))
 
     # -- per-owner loadout ---------------------------------------------------
-    def _read_card(self, bgr, card_box, owner: str, laps: str, *, name_override=True) -> dict:
+    def _golden(self, bgr, box, group: str, laps: str, owner: str, subset_ids=None):
+        """Golden-first: a reference captured from THIS capture card matches
+        near-exactly, so when one is confident it settles the slot outright and
+        none of the generic compensations (gain, colour rescues, lookalike
+        tie-breaks) get a chance to be wrong. Falls through to the normal path
+        whenever the library has nothing confident — which is most slots until
+        the library has been harvested. Read from the PRISTINE frame: goldens
+        record the card as it really looks, ghost dimming included, so the
+        saturation-restored `work` would no longer match them."""
+        try:
+            x, y, w, h = box
+            crop = bgr[int(round(y)):int(round(y + h)), int(round(x)):int(round(x + w))]
+            if crop.size == 0:
+                return None
+            return gold.match(crop, group, 7 if laps == "7laps" else 3, owner,
+                              subset_ids=subset_ids)
+        except Exception:
+            return None
+
+    def _read_card(self, bgr, card_box, owner: str, laps: str, *, name_override=True,
+                   text_src=None) -> dict:
         x1, y1, x2, y2 = card_box
         # Nominal placement: on the capture card the grid is FIXED (no
         # perspective warp), so the label-calibrated card box + the database
@@ -538,10 +808,18 @@ class IdentityReader:
         lap = 3 if laps == "3laps" else 7
         circle_y = y1 + self._CARD_HEADER[lap]
         pslot = "top" if circle_y < self._SLOT_MID[lap] else "bottom"
-        cal = self._SLOT_Y_CAL[(lap, pslot)]
-        for k, dyk in cal.items():
-            bx = slots[k]
-            slots[k] = (bx[0], bx[1] + dyk * reg["sy"], bx[2], bx[3])
+        # The calibrated grid supersedes BOTH the deploy offsets above and the
+        # hand-tuned per-field nudges below — it was measured against the frame
+        # directly, on both lap modes and both card slots, so those two layers
+        # collapse into one set of numbers with a single documented source.
+        gslots = _grid_slots(laps, pslot) if USE_CARD_GRID else None
+        if gslots:
+            slots = gslots
+        else:
+            cal = self._SLOT_Y_CAL[(lap, pslot)]
+            for k, dyk in cal.items():
+                bx = slots[k]
+                slots[k] = (bx[0], bx[1] + dyk * reg["sy"], bx[2], bx[3])
         if os.environ.get("LT_GRID_DEBUG"):
             _GRID_DEBUG.append({"owner": owner, "cardBox": (int(x1), int(y1), int(x2), int(y2)),
                 "slots": {k: (int(ox + slots[k][0]), int(oy + slots[k][1]),
@@ -557,8 +835,20 @@ class IdentityReader:
         out = {"owner": owner, "cardBox": [int(x1), int(y1), int(x2), int(y2)],
                "registration": {k: round(float(reg[k]), 3) for k in ("dx", "dy", "sx", "sy", "score")}}
         # name strip: player card = character name, ghost card = user name
-        raw_name = self._read_name_strip(bgr, card_box)
+        # The NAME comes from a sharp single frame, never the median stack:
+        # stacking is there to cancel the moving scene behind the translucent
+        # card, and it does that for icons — but a median over frames softens
+        # anti-aliased glyph edges just enough to cost the OCR a letter
+        # (measured: a ghost name read 'Nin*Joost' pristine, 'Vin*Joost'
+        # stacked). Icons want the stack, text wants the sharp frame.
+        raw_name = self._read_name_strip(text_src if text_src is not None else bgr, card_box)
         out["name"] = raw_name
+        out["nameRaw"] = raw_name   # provenance: what the OCR actually saw
+        if owner == "ghost" and getattr(self, "_staff_ok", False):
+            staff = self._staff_name_snap(raw_name)
+            if staff:
+                out["name"] = staff
+                out["staffGhost"] = True
         # character first: it conditions the body/glider color variants.
         # The box is now Y-calibrated, so trust it: a plain +-1px internal search
         # instead of the +-2px start-offset grid. The grid maximised score over
@@ -567,12 +857,39 @@ class IdentityReader:
         # and flipped the read; on the calibrated box that costs 4 cards.
         cx, cy, cw2, ch2 = slots["character"]
         cbox = (ox + cx, oy + cy, cw2, ch2)
-        char = cam.identify_crop_search(work, cbox, "characters", search=1, topk=8)
-        char = _char_achromatic_rerank(work, cbox, char)
-        if owner == "player" and name_override:
+        char = self._golden(bgr, cbox, "characters", laps, owner)
+        if char is None:
+            char = cam.identify_crop_search(work, cbox, "characters", search=1, topk=8)
+            char = _char_achromatic_rerank(work, cbox, char)
+        if owner == "player":
+            # The strip and the icon are two INDEPENDENT reads of the same fact,
+            # so treat them that way instead of letting text win by default.
+            # Measured over every card we have (23): they resolve and agree
+            # 23/23 — the override has never once fired, while the raw string
+            # was garbled in 16 of them. Agreement is therefore the normal case
+            # and is worth recording; disagreement is the interesting case and
+            # must not be resolved silently in favour of the weaker reader.
             hit = self._name_strip_override(raw_name)
-            if hit and hit[0] != char.get("id"):
-                char = dict(char, id=hit[0], name_strip_override=True, name_strip_ratio=round(hit[1], 3))
+            if hit:
+                cid, ratio, disp = hit
+                if cid == char.get("id"):
+                    char = dict(char, name_strip_confirms=True)
+                elif name_override and \
+                        float(char.get("margin", 0.0)) < NAME_OVERRIDE_MAX_ICON_MARGIN:
+                    # icon undecided -> the name is the better evidence
+                    char = dict(char, id=cid, name_strip_override=True,
+                                name_strip_ratio=round(ratio, 3))
+                else:
+                    # icon confident and they disagree: keep the icon, but never
+                    # bury the conflict — this is the case worth a human look
+                    char = dict(char, name_strip_conflict=cid,
+                                name_strip_ratio=round(ratio, 3))
+                # The card literally prints the character name, so once it is
+                # resolved the canonical spelling IS the truth; showing the OCR
+                # string instead put 'sahelle' / '3owser' / 'Jeach' in front of
+                # the user for a field we already knew exactly.
+                if char.get("id") == cid:
+                    out["name"] = disp
         out["character"] = _slim(char)
         char_id = char.get("id")
 
@@ -580,10 +897,12 @@ class IdentityReader:
             sx_, sy_, sw_, sh_ = slots[kind]
             subset = cam.parts_subset_for_character(char_id, group) if char_id else None
             wbox = (ox + sx_, oy + sy_, sw_, sh_)
-            r = cam.identify_crop_search(work, wbox, group, subset_ids=subset, search=1, topk=8)
-            if kind == "wheel":
-                r = _tire_disambiguate(work, wbox, r)
-                r = _tire_button_rescue(work, wbox, r)
+            r = self._golden(bgr, wbox, group, laps, owner, subset_ids=subset)
+            if r is None:
+                r = cam.identify_crop_search(work, wbox, group, subset_ids=subset, search=1, topk=8)
+                if kind == "wheel":
+                    r = _tire_disambiguate(work, wbox, r)
+                    r = _tire_button_rescue(work, wbox, r)
             out[kind] = _slim(r)
         fx, fy, fw, fh = slots["flag"]
         # The flag is read from the PRISTINE frame, never the ghost's
@@ -616,20 +935,28 @@ class IdentityReader:
             fbox = (ox + fx + 2, oy + fy + 2, fw - 4, fh - 4)
             flag = cam.identify_crop_search(fsrc, fbox, "flags", search=2, topk=10)
             flag = _flag_disambiguate(fsrc, fbox, flag)
-            flag = _flag_white_rerank(fsrc, fbox, flag)
+            flag = _flag_grid_rerank(fsrc, fbox, flag)
             out["flag"] = _slim(flag)
         return out
 
-    def read(self, bgr, lap_count: int, owners=("player", "ghost")) -> dict:
+    def read(self, bgr, lap_count: int, owners=("player", "ghost"), text_src=None,
+             staff_ghost=False) -> dict:
         """Identify owners on a settled result screen (clean frame).
 
         Run this on the frame where the owner's TIME read closed (lap sum) —
         that frame is settled by definition; mid-animation frames mislead.
 
+        `staff_ghost` says the caller has PROVEN this ghost is a Nintendo staff
+        ghost (its total matches the database staff time for this track+cc to
+        the millisecond). Only then may the ghost name be rewritten to the
+        canonical `Nin*X`, because players are free to choose their own names
+        and a lookalike must never be renamed into a staff ghost.
+
         Localisation is the FIXED capture-card grid: the lap-index probe finds
         each owner's lap-1 circle (player = yellow bg, ghost = grey bg) and the
         card box is a fixed offset from it. No yellow-mask card search."""
         laps = "7laps" if lap_count == 7 else "3laps"
+        self._staff_ok = bool(staff_ghost)
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         cp, yp = self._probe._best_y(rgb, "player")
         out = {"player": None, "ghost": None}
@@ -645,16 +972,39 @@ class IdentityReader:
             return {"player": None, "ghost": None, "error": "no_player_card"}
         pbox = self._card_box(yp, lap_count)
         if "player" in owners:
-            out["player"] = self._read_card(bgr, pbox, "player", laps)
+            out["player"] = self._read_card(bgr, pbox, "player", laps, text_src=text_src)
         if "ghost" not in owners:
             return out
         # ghost: its own lap-1 circle (grey card bg) gives its box directly.
         # Phantom-ghost rule: no confident ghost circle -> no ghost result.
         cg, yg = self._probe._best_y(rgb, "ghost")
         if yg is not None and cg >= 0.8:
-            out["ghost"] = self._read_card(bgr, self._card_box(yg, lap_count),
-                                           "ghost", laps, name_override=False)
+            out["ghost"] = self._read_card(bgr, self._card_box(yg, lap_count), "ghost", laps,
+                                           name_override=False, text_src=text_src)
         return out
+
+
+def _vote_name(votes: dict) -> str | None:
+    """Consensus name from per-frame candidates.
+
+    A plain majority handles the easy case. When frames disagree without a
+    winner, take the MEDOID — the candidate most similar to all the others —
+    rather than the longest or the first. OCR noise scatters in different
+    places on different frames, so the central reading is the one the frames
+    agree about; an outlier carrying extra junk is far from all of them and
+    loses even if it appears as often. 'Nin*Chris'/'Nin*Chns'/'Vin*Chris' elects
+    'Nin*Chris'; 'Nin*Sophia' beats 'Vin;~Sophia GOLDENW'.
+    """
+    if not votes:
+        return None
+    top = max(votes.values())
+    front = [k for k, c in votes.items() if c == top]
+    if len(front) == 1:
+        return front[0]
+    others = list(votes)
+    return max(front, key=lambda k: sum(
+        difflib.SequenceMatcher(None, k.lower(), o.lower()).ratio() * votes[o]
+        for o in others if o != k))
 
 
 def merge_identity(best: dict | None, new: dict | None) -> dict | None:
@@ -679,9 +1029,24 @@ def merge_identity(best: dict | None, new: dict | None) -> dict | None:
                 out[k] = a if float(a.get("score", 0)) >= float(b.get("score", 0)) else b
         else:
             out[k] = a or b
-    # name strip: keep the most complete read across frames
-    names = [n for n in (best.get("name"), new.get("name")) if n]
-    out["name"] = max(names, key=len) if names else None
+    # --- name strip: vote across frames, never "longest wins" ----------------
+    # Longest-wins was actively harmful: it is a rule that rewards exactly the
+    # failure mode this field has. 'Vin;~Sophia GOLDENW' (a billboard bleeding
+    # through the translucent ghost card) is LONGER than the correct
+    # 'Nin*Sophia', so contamination beat the clean read every time.
+    #
+    # We already sample many frames per result screen, so let them vote. Most
+    # frames agree; the disagreements are per-frame noise in different places.
+    votes: dict[str, int] = {}
+    for src in (best, new):
+        v = src.get("nameVotes")
+        if v:
+            for k, c in v.items():
+                votes[k] = votes.get(k, 0) + c
+        elif src.get("name"):
+            votes[src["name"]] = votes.get(src["name"], 0) + 1
+    out["nameVotes"] = votes
+    out["name"] = _vote_name(votes)
     out["cardBox"] = new.get("cardBox") or best.get("cardBox")
     out["evidenceFile"] = new.get("evidenceFile") or best.get("evidenceFile")
     return out
@@ -692,6 +1057,8 @@ def identity_confident(ident: dict | None, min_score: float = 0.84) -> bool:
         return False
     vals = [ident.get(k) for k in KINDS]
     return all(v and (float(v.get("score", 0)) >= min_score
+                      # a golden already cleared its own (stricter) accept gate
+                      or v.get("source") == "golden"
                       or (v.get("name_strip_override")
                           and float(v.get("name_strip_ratio", 0)) >= 0.9))
                for v in vals)
@@ -700,5 +1067,15 @@ def identity_confident(ident: dict | None, min_score: float = 0.84) -> bool:
 def _slim(r: dict) -> dict:
     return {"id": r.get("id"), "score": round(float(r.get("score", 0.0)), 3),
             "margin": round(float(r.get("margin", 0.0)), 3),
+            # which reference settled it — a golden (captured from this capture
+            # card) is near-exact, so the distinction is worth carrying through
+            # to the report and the submission
+            **({"source": "golden"} if r.get("source") == "golden" else {}),
             **({"name_strip_override": True, "name_strip_ratio": r["name_strip_ratio"]}
-               if r.get("name_strip_override") else {})}
+               if r.get("name_strip_override") else {}),
+            # the printed name agreeing with the icon is a second independent
+            # read of the same fact — surface it rather than discard it
+            **({"name_strip_confirms": True} if r.get("name_strip_confirms") else {}),
+            **({"name_strip_conflict": r["name_strip_conflict"],
+                "name_strip_ratio": r["name_strip_ratio"]}
+               if r.get("name_strip_conflict") else {})}
