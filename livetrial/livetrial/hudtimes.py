@@ -45,6 +45,12 @@ DELTA_DY = 3                      # ...and 3 px lower (swept against both
                                   # fall outside the cell at dy=2, which read
                                   # 6 as 5 and 8 as 3/9)
 SIGN_X, SIGN_W = 16, 26           # the '+'/'-' cell, left of the first digit
+# The line is LEFT-aligned and '-' is narrower than '+', so an ahead delta puts
+# every digit ~3 px left of a behind one. Measured: '+0:16.428' decodes at dx 0,
+# '-0:00.355' at dx -3 (the latter verified against the result cards, which give
+# player 28.605 - ghost 28.960 = -355 ms). Searching only +/-1 around one of
+# them made the other unreadable entirely.
+DELTA_DX_BY_SIGN = {"+": 0, "-": -3}
 
 # --- clock ------------------------------------------------------------------
 # A running clock changes every frame; a reported time is frozen for ~3 s. That
@@ -119,11 +125,19 @@ def read_delta(frame) -> dict | None:
         return None
     gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY).astype(np.float32)
     best = None
-    # CALIBRATED alignment first: several (dx, dy) can reach dist 0 on the same
-    # frame, and the search keeps the first minimum, so trying an uncalibrated
-    # offset first silently wins those ties and decodes a wrong value.
+    # Read the sign first: it selects the column set, because the digits move
+    # with the sign's width. Fall back to trying both when the sign is not
+    # legible (mid-pulse), calibrated alignment first — several (dx, dy) can
+    # reach dist 0 on one frame and the search keeps the first minimum, so an
+    # uncalibrated offset tried first silently wins those ties.
+    sign = _read_sign(gray)
+    if sign:
+        dxs = (DELTA_DX_BY_SIGN[sign], DELTA_DX_BY_SIGN[sign] - 1,
+               DELTA_DX_BY_SIGN[sign] + 1)
+    else:
+        dxs = (0, -3, -1, 1, -2, -4)
     for dy in (DELTA_DY, DELTA_DY + 1, DELTA_DY - 1, DELTA_DY + 2):
-        for dx in (0, -1, 1):
+        for dx in dxs:
             digits, dist = [], 0
             for gx in DELTA_GLYPH_X:
                 d, dd = C._digit_at(gray, gx, dx, dy)
@@ -139,7 +153,7 @@ def read_delta(frame) -> dict | None:
     d = best[0]
     if int(d[1]) > 5:                       # seconds tens cannot exceed 5
         return None
-    sign = _read_sign(gray) or "+"
+    sign = sign or "+"
     ms = (int(d[0]) * 60000 + int(d[1] + d[2]) * 1000 + int(d[3] + d[4] + d[5]))
     return {"ms": ms if sign == "+" else -ms, "sign": sign, "dist": best[1],
             "text": f"{sign}{d[0]}:{d[1]}{d[2]}.{d[3]}{d[4]}{d[5]}"}
