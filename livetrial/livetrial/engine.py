@@ -40,7 +40,13 @@ PAUSE_HOLD_MS = 1500
 # the clip corpus max out at 67 ms.
 LOST_TRACK_MS = 120000
 HUD_FREEZE_FRAMES = 6     # same-value frames that make a freeze, not a tint
-HUD_WINDOW_GAP = 12       # ...and the tint pulses, so bridge short gaps
+HUD_WINDOW_GAP = 45       # ...and the tint pulses, so bridge gaps. Measured on
+                          # Baby Park: laps 2-6 fragment with ~0.2 s gaps but
+                          # lap 1 has a 1.3 s interruption, and at 12 frames its
+                          # pieces never merged — no single piece reached the
+                          # freeze threshold, so 5 of 6 laps reported. 45 frames
+                          # (1.5 s) bridges it and stays far under the ~10 s
+                          # between Baby Park laps, the tightest spacing there is.
 
 # GO-signal fallback (see _armed_frame). Measured on the 14-clip corpus with
 # the in-race clock as ground truth: the countdown digits drop below threshold

@@ -33,7 +33,9 @@ HERE = Path(__file__).resolve().parent
 # game mode cannot slip in unnoticed.
 #   {dimension: (must-have buckets, nice-to-have buckets)}
 EXPECTED = {
-    "cc":        (["150", "200"], ["50", "100"]),
+    # Time trials are 150cc and 200cc ONLY — 50/100cc do not exist in the
+    # mode, so they are not a gap to fill, they are not a bucket at all.
+    "cc":        (["150", "200"], []),
     "lapCount":  ([3, 7], []),
     "mode":      (["ghost", "solo"], []),      # ghost-race vs lone time trial
     "outcome":   (["finished", "aborted"], []),
