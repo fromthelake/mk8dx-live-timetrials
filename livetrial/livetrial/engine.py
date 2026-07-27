@@ -32,6 +32,32 @@ MUSH = [f"{T}hud_items_mushrooms_{i}" for i in (3, 2, 1)]
 # aborts promptly once the hold lapses.
 PAUSE_HOLD_MS = 1500
 
+# A run that has lost the HUD and shows NO menu evidence is kept alive (a dark
+# track section must never end a live race). This is the stop-loss for the case
+# where the evidence never arrives at all — console switched off, capture pulled,
+# an unrecognised screen. Far beyond any real gap: measured mid-race dropouts on
+# the clip corpus max out at 67 ms.
+LOST_TRACK_MS = 120000
+
+# GO-signal fallback (see _armed_frame). Measured on the 14-clip corpus with
+# the in-race clock as ground truth: the countdown digits drop below threshold
+# 409-639 ms BEFORE the race actually starts, and the GO template first matches
+# 666-800 ms after that (i.e. 161-273 ms AFTER the true start — the word scales
+# in). So the fallback must wait longer than 800 ms or it pre-empts a perfectly
+# good GO and back-dates every event; 1500 ms clears the measured maximum
+# ~2x while still recovering a genuinely dropped GO within a lap's first turn.
+GO_FALLBACK_MS = 1500
+# Median offset from "countdown no longer matches" to the real start, used only
+# when the clock itself can't be decoded to date the start exactly.
+GO_ESTIMATE_OFFSET_MS = 470
+
+# Debounce gap: a candidate must keep being seen at roughly frame cadence. The
+# per-frame counters used to persist for the whole run, so two matches MINUTES
+# apart satisfied a "2-frame" debounce (frames that don't match simply don't
+# call the debounce, so nothing reset it). 400 ms tolerates a live drop to ~12
+# fps (~3 frames) while making isolated noise frames non-cumulative.
+DEBOUNCE_GAP_MS = 400
+
 
 def fmt_t(ms):
     s = ms / 1000.0
@@ -53,7 +79,15 @@ class Analyzer:
         # pause hysteresis: wall-ms until which the run is still treated as
         # paused after the last confident pause-hint frame (see _racing_frame).
         self.pause_hold_until = None
-        self.stable = {}          # debounce: key -> (candidate, count)
+        # ARMED: first frame with no countdown digit (GO-signal fallback)
+        self.armed_nocd_since = None
+        # last late-finish escape-hatch probe (rate limit, see _racing_frame)
+        self._late_finish_ms = -10000
+        # last early-race lap-count re-check (rate limit, see _racing_frame)
+        self._lapcount_ms = -10000
+        # debounce state: _debounced -> (candidate, count, last_ms),
+        #                 _debounced_ms -> (candidate, since_ms)
+        self.stable = {}
         # second, independent finish evidence: the circled lap-index "1" on
         # the result card (crops from the RF-DETR lap-index dataset; x is
         # rock-stable at 1018, four y slots for player/ghost x top/bottom).
@@ -94,10 +128,17 @@ class Analyzer:
         return {"cc": None, "mode": None, "trackKnown": False, "ocrSaved": False,
                 "ocrTries": 0, "ocrLastMs": -10000}
 
-    def _debounced(self, key, candidate, need=2):
-        prev, count = self.stable.get(key, (None, 0))
-        count = count + 1 if candidate == prev else 1
-        self.stable[key] = (candidate, count)
+    def _debounced(self, key, candidate, need=2, ms=None, gap=DEBOUNCE_GAP_MS):
+        """Frame-count debounce that also requires the sightings to be CLOSE
+        TOGETHER. Callers only invoke this on frames where the candidate
+        matched, so a plain counter never reset on the frames in between and
+        two isolated noise frames minutes apart passed a 2-frame debounce. With
+        `ms` given, a gap longer than `gap` starts the count over."""
+        prev, count, last = self.stable.get(key, (None, 0, None))
+        fresh = candidate != prev or (
+            ms is not None and last is not None and ms - last > gap)
+        count = 1 if fresh else count + 1
+        self.stable[key] = (candidate, count, ms if ms is not None else last)
         return candidate if count >= need else None
 
     def _debounced_ms(self, key, candidate, ms, hold=130):
@@ -177,6 +218,65 @@ class Analyzer:
             return None
         return "150" if b150 >= b200 else "200"
 
+    def _ghost_row(self, frame):
+        """(mode, best, runner-up) of the highlighted solo/ghost option row.
+        The row exists ONLY on the time-trial track-confirm screen, so besides
+        reading the mode it is the positive marker for "that screen is up"."""
+        m = self.tdb
+        gm = self.flow["ghostMode"]
+        row = m.templates[gm["template"]][0]
+        best_mode, best_c, second = None, 0.0, 0.0
+        for mode, a in gm["anchors"].items():
+            shifted = Template.__new__(Template)
+            shifted.__dict__ = dict(row.__dict__)
+            shifted.anchor = a
+            c = shifted.corr(frame)
+            if c > best_c:
+                best_mode, best_c, second = mode, c, best_c
+            elif c > second:
+                second = c
+        return best_mode, best_c, second
+
+    def _pause_score(self, frame):
+        """Best match of the icon-only, language-independent pause controller
+        hint bar (052/053/054). It never shows during normal racing."""
+        return max((self.tdb.corr(frame, p, search=1)
+                    for p in self.flow["pause"]["hintStates"]), default=0.0)
+
+    def _menu_evidence(self, frame):
+        """Positive proof that a MENU screen — not a race — is on screen, i.e.
+        the player really did leave the run. Covers every screen a race can be
+        quit to (database detection.timeTrialFlow.screens): the cup/track
+        picker, character select, vehicle select and the single-player mode
+        select. Only checked once a run has already lost the HUD for its whole
+        budget, so the extra templates cost nothing during racing.
+
+        Measured over 6150 race frames from the clip corpus (max correlation on
+        a frame that is definitely racing):
+            menu_timetrial_mode_selected 0.915   menu_banner_cup_select 0.865
+            menu_timetrial_mode_icon     0.662   menu_button_l/r        0.39/0.31
+            vehicleselect_details_hint   0.402   vehicleselect_frame    0.175
+            charselect_roster_top6       0.202
+        Two of these DO cross-match scenery above 0.8, so neither is trusted
+        alone: mode-select needs icon AND highlight (the icon never gets near
+        the gate), and the caller debounces this decision over consecutive
+        frames — a real menu stays up for seconds, a scenery peak does not.
+        """
+        m = self.tdb
+        if m.match(frame, T + "menu_banner_cup_select", 0.8):
+            return "cup_banner"
+        if m.match(frame, T + "menu_button_l") and m.match(frame, T + "menu_button_r"):
+            return "cup_buttons"
+        if m.match(frame, T + "charselect_roster_top6", 0.8):
+            return "character_select"
+        if m.match(frame, T + "vehicleselect_frame", 0.8) and \
+                m.match(frame, T + "vehicleselect_details_hint", 0.8):
+            return "vehicle_select"
+        if m.match(frame, T + "menu_timetrial_mode_icon", 0.8) and \
+                m.match(frame, T + "menu_timetrial_mode_selected", 0.8):
+            return "mode_select"
+        return None
+
     def _menu_frame(self, frame, fno, ms):
         m = self.tdb
         # cup / track PICKER resets the locked context (the only place the track
@@ -186,8 +286,21 @@ class Analyzer:
         # reset never fired -> the track FROZE: OCR stops after 20 reads and ONLY
         # a context reset re-arms it, so a newly-picked track kept the old name
         # (cc/mode still updated because they don't depend on the reset).
-        if m.match(frame, T + "menu_banner_cup_select", 0.80) or \
-                (m.match(frame, T + "menu_button_l") and m.match(frame, T + "menu_button_r")):
+        # DEBOUNCED, like every other menu gate. This was the last single-frame
+        # trigger in the engine: one stray frame matching the L/R bumper hints
+        # wiped the locked context — and the RESULT screen carries L/R hints
+        # too, so "Cup screen - context reset" could fire while a finished run
+        # was still having its times read (observed live on DS Rosalina's Ice
+        # World, 2026-07-27). Losing the context there is recoverable, but it is
+        # never correct: if the player retries straight from the result screen
+        # the next run can arm with no track. A genuine cup screen persists for
+        # far longer than three frames, so the debounce costs nothing.
+        on_cup = (m.match(frame, T + "menu_banner_cup_select", 0.80)
+                  or (m.match(frame, T + "menu_button_l")
+                      and m.match(frame, T + "menu_button_r")))
+        if not on_cup:
+            self.stable.pop("cup_reset", None)
+        elif self._debounced("cup_reset", True, 3, ms):
             self.ctx = self._fresh_context()
             return
         # cc from banner+badge (the reliable in-game source: the 150/200 badge
@@ -216,18 +329,7 @@ class Analyzer:
             # solo/ghost from the highlighted option row (same gated frames).
             # ARGMAX with a margin: both rows can clear 0.7 at once, and the
             # old "last >= 0.7 wins" made the mode flap solo/ghost per frame
-            gm = self.flow["ghostMode"]
-            row = m.templates[gm["template"]][0]
-            best_mode, best_c, second = None, 0.0, 0.0
-            for mode, a in gm["anchors"].items():
-                shifted = Template.__new__(Template)
-                shifted.__dict__ = dict(row.__dict__)
-                shifted.anchor = a
-                c = shifted.corr(frame)
-                if c > best_c:
-                    best_mode, best_c, second = mode, c, best_c
-                elif c > second:
-                    second = c
+            best_mode, best_c, second = self._ghost_row(frame)
             if best_mode and best_c >= 0.7 and best_c - second >= 0.02:
                 self.ctx["mode"] = best_mode
             # OCR immediately on gated frames (rate-limited): the track name
@@ -260,12 +362,32 @@ class Analyzer:
         # on a clean live "2"). >=2 of the 3 anchors is decisive once paired
         # with the already-matched giant central countdown digit.
         hud = [r for r in rs["requiresAllOf"] if "countdown" not in r]
-        if sum(m.match(frame, r, 0.7) for r in hud) < 2:
+        hits = {r: m.match(frame, r, 0.7) for r in hud}
+        if sum(hits.values()) < 2:
             return
-        lap_id, _ = m.best_state(frame, rs["requiresOneOf"], 0.7)
+        # TIME-TRIAL gate. A Grand Prix / VS start has the same countdown, coin
+        # counter and item-slot ring, so the 2-of-3 corroboration alone armed a
+        # run for any race — which can never finish (no time-trial result
+        # sidebar) and littered the session with phantom runs and clips. The
+        # 3-mushroom stack is time-trial-exclusive, and the solo/ghost setup
+        # screen (ctx.mode) proves it too — a clip that starts AT the countdown
+        # has no context, so either signal on its own is enough.
+        if not hits.get(T + "hud_items_mushrooms_3") and not self.ctx.get("mode"):
+            return
         if self.run:  # in-race restart: close current run as aborted
             self._close_run(aborted=True, reason="restart", ms=ms)
-        laps = 7 if (lap_id and "lap7" in lap_id) else 3
+        # 3 vs 7 from the counter's denominator (ON/OFF segment test, see
+        # TemplateDb.read_lap_count). The old best_state over lap3_1/lap7_1 was
+        # a constant "7" predictor — measured 0/40 on clear "1/3" footage — so
+        # it is only the last resort now, and the race re-checks below anyway.
+        laps = m.read_lap_count(frame)
+        if laps is None:
+            # Counter not readable on this frame (still animating in). Take the
+            # database default rather than the lap3_1-vs-lap7_1 correlation:
+            # that comparison is a constant "7" predictor (see read_lap_count),
+            # so it was WORSE than the default — 41 of 42 courses are 3 laps,
+            # and the in-race re-check plus the sidebar fix the rest.
+            laps = int(self.flow.get("lapCount", {}).get("default", 3))
         # the 1/3-vs-1/7 counter can lie on live captures (Switch upscaling
         # smears the thin segments; measured lap7 0.986 vs lap3 0.926 on a
         # clear "1/3"). A HIGH-confidence resolved track (ratio >= 0.9 — a
@@ -286,60 +408,134 @@ class Analyzer:
             "finished": False,
         }
         self.state = "ARMED"
+        self.armed_nocd_since = None
+
+    def _start_racing(self, ms, at_ms, estimated=False):
+        self.run["goAtMs"] = at_ms
+        if estimated:
+            self.run["goEstimated"] = True
+        self.run["events"].append({"t": 0, "type": "go"})
+        self.state = "RACING"
+        self.hud_lost_since = None
+        self.ring_lost_since = None
+        self.pause_hold_until = None
 
     def _armed_frame(self, frame, fno, ms):
         m = self.tdb
         go = self.flow["raceStart"]["goSignal"]["template"]
         if m.match(frame, go, 0.75):
-            self.run["goAtMs"] = ms
-            self.run["events"].append({"t": 0, "type": "go"})
-            self.state = "RACING"
-            self.hud_lost_since = None
-            self.ring_lost_since = None
+            self._start_racing(ms, ms)
             return
-        # armed but countdown vanished without GO for 6s -> back to menu
+        cds = self.flow["raceStart"]["countdownSequence"]
+        if any(m.match(frame, c, 0.7) for c in cds):
+            self.armed_nocd_since = None
+            return
+        # Pausing during the 3-2-1 is legal and hides the countdown; without
+        # this the armed run aborted as "countdown_vanished" and the resumed
+        # race was recorded as a second, separate run. Only tested once the
+        # countdown is off screen (a pause covers it), so the normal 3-2-1
+        # frames don't pay for it.
+        if self._pause_score(frame) >= 0.8:
+            self.run["armedAtMs"] = ms       # freeze the arm deadline
+            self.armed_nocd_since = None
+            return
+        # GO-SIGNAL FALLBACK. "GO!" is a single ~1 s event on a language-variant
+        # template; the live pipeline drops frames, and a dropped GO used to
+        # abort a perfectly good race 6 s later with no way back (RACING is only
+        # reachable through this one gate). Arming already tolerates a missing
+        # "3" for exactly this reason. So: countdown long gone + the race HUD
+        # clearly up = the flag dropped, start the race anyway.
+        if self.armed_nocd_since is None:
+            self.armed_nocd_since = ms
+        rs = self.flow["raceStart"]
+        hud = [r for r in rs["requiresAllOf"] if "countdown" not in r]
+        if ms - self.armed_nocd_since >= GO_FALLBACK_MS and \
+                sum(m.match(frame, r, 0.7) for r in hud) >= 2:
+            # Date the start from the game's OWN clock (it is frozen at
+            # 0:00.000 until GO and counts from there), so a recovered run's
+            # event timeline lines up with the result card exactly like a
+            # normally-detected one. Motion-blurred ms digits decode to None —
+            # then fall back to the measured countdown->start offset.
+            at = self.armed_nocd_since + GO_ESTIMATE_OFFSET_MS
+            try:
+                from .clock import read_clock
+                from .results import time_to_ms
+                txt = read_clock(frame)
+                elapsed = time_to_ms(txt) if txt else None
+                if elapsed is not None and 0 < elapsed < 30000:
+                    at = ms - elapsed
+            except Exception:
+                pass
+            self._start_racing(ms, at, estimated=True)
+            return
+        # armed but countdown vanished without GO and without a race HUD for
+        # 6s -> the player backed out during the countdown
         if ms - self.run["armedAtMs"] > 6000:
-            cds = self.flow["raceStart"]["countdownSequence"]
-            if not any(m.match(frame, c, 0.7) for c in cds):
-                self._close_run(aborted=True, reason="countdown_vanished", ms=ms)
-                self.state = "MENU"
+            self._close_run(aborted=True, reason="countdown_vanished", ms=ms)
+            self.state = "MENU"
 
     def _racing_frame(self, frame, fno, ms):
         m = self.tdb
         r = self.run
         rel = ms - r["goAtMs"]
 
-        # PAUSE HOLD (checked FIRST, before any finish/abort/coin/lap logic):
-        # pausing mid-run is LEGAL — the player can resume and the SAME run
-        # continues. The pause overlay covers the race HUD, which would otherwise
-        # read as HUD-loss and trip the abort below (wrongly closing the run as
-        # "returned to the menus"). The pause screen has its own icon-only,
-        # language-independent controller-hint bar (052/053/054) that never shows
-        # during normal racing, so we key on it. Measured on a real 16s paused
-        # run: the bar sits rock-steady at pmax 0.948 through the whole pause, and
-        # only DIPS below 0.8 during the ~1-frame fade-in and ~4-frame (~130ms)
-        # fade-out — exactly the frames where the race HUD is ALSO gone. Those
-        # transition frames are the whole vulnerability, so:
-        #   * a confident hit (pmax>=0.8) FREEZES the frame: reset the HUD-lost
-        #     timer and return immediately — no finish/abort/coin/lap runs on a
-        #     paused frame — and (re)arm a short hysteresis hold.
-        #   * within that hold the overlay is fading and the hint bar dips, but
-        #     the HUD has not returned yet: we keep `paused` True (below) so the
-        #     HUD-lost timer can't start and NO abort path can fire. The hold is
-        #     cleared the instant the real HUD returns (hud_alive) so the resume
-        #     is clean, and it lapses on its own so a genuine quit-to-menu (pause
-        #     overlay replaced by a cup/menu/confirm screen, no hint bar) still
-        #     aborts once the HUD-gone menu evidence appears.
+        # -- 1. read the race HUD FIRST ------------------------------------
+        # coins / lap counter / item ring are the cheap per-frame reads and the
+        # definition of "the race is on screen". Everything below keys off them,
+        # so they run before any state decision. (Values are only turned INTO
+        # events further down, in the original order.)
+        val, _ = m.read_coins(frame)
+        fam = LAP7 if r["lapCount"] == 7 else LAP3
+        c_cur = m.corr(frame, fam[r["lap"] - 1], search=2)
+        c_next = m.corr(frame, fam[r["lap"]], search=2) if r["lap"] < r["lapCount"] else -1.0
+        lap_seen = c_cur >= 0.6 or c_next >= 0.6
+        rules = self.flow["raceRules"]["mushrooms"]
+        ring = m.match(frame, rules["ring"], 0.7)
+        hud_alive = val is not None or lap_seen or ring
+
+        # EARLY LAP-COUNT RE-CHECK. The arm frame catches the counter mid
+        # animate-in, so it is the worst frame to read it on; a settled in-race
+        # counter is the best. Re-read at ~2 Hz over the first 10 s and correct
+        # a wrong arm-time decision while it is still harmless (lap 1, nothing
+        # binned yet). Getting this right matters: lapCount picks the whole
+        # result-screen workflow (race3 vs race7), so a wrong value can cost the
+        # times entirely. Cheap — three array means over ~1500 px.
+        if rel < 10000 and r["lap"] == 1 and hud_alive and ms - self._lapcount_ms >= 500:
+            self._lapcount_ms = ms
+            got = m.read_lap_count(frame)
+            if got is not None and got != r["lapCount"] and \
+                    self._debounced("lapcount", got, 3, ms, gap=1600):
+                r["lapCount"] = got
+                r["lapCountCorrected"] = "in_race"
+
+        # -- 2. pause ------------------------------------------------------
+        # Pausing mid-run is LEGAL — the player resumes and the SAME run
+        # continues. The pause overlay covers the race HUD, which would
+        # otherwise read as HUD-loss and abort the run as "returned to the
+        # menus". The pause screen has its own icon-only, language-independent
+        # controller-hint bar (052/053/054) that never shows during racing.
+        # Measured on a real 16 s paused run: the bar sits at pmax 0.948
+        # throughout and only dips below 0.8 during the ~1-frame fade-in and
+        # ~4-frame (~130 ms) fade-out — exactly the frames where the race HUD is
+        # ALSO gone. So a confident hit freezes the frame (no finish/abort/coin/
+        # lap logic runs) and arms a short hysteresis hold that bridges those
+        # fades; the hold is dropped the instant the real HUD returns and lapses
+        # on its own, so a genuine quit still aborts once menu evidence appears.
+        #
+        # Checked only while the HUD is ABSENT: a paused frame has no race HUD
+        # by definition, so this both skips 3 correlations on every normal racing
+        # frame and makes it impossible for a scenery cross-match to freeze a
+        # live race (which would silently stop coin/lap/finish detection).
         # (You can't pause on the result screen, so no real finish is masked.)
-        pmax = max((m.corr(frame, p, search=1)
-                    for p in self.flow["pause"]["hintStates"]), default=0.0)
-        if pmax >= 0.8:
-            self.hud_lost_since = None
-            self.pause_hold_until = ms + PAUSE_HOLD_MS
-            return
-        # still "paused" during the brief fade-in/out hold after the last
-        # confident pause frame — belt-and-suspenders: block every abort below.
-        paused = self.pause_hold_until is not None and ms <= self.pause_hold_until
+        paused = False
+        if hud_alive:
+            self.pause_hold_until = None
+        else:
+            if self._pause_score(frame) >= 0.8:
+                self.hud_lost_since = None
+                self.pause_hold_until = ms + PAUSE_HOLD_MS
+                return
+            paused = self.pause_hold_until is not None and ms <= self.pause_hold_until
 
         # finish gate: a result screen can ONLY exist once the in-race HUD is
         # gone, so the whole finish block (sidebar + banners) is checked only
@@ -368,7 +564,27 @@ class Analyzer:
                 cp, yp, _slot = self._result_probe._match_slot(frame, "player", r["lapCount"])
                 if yp is not None and cp >= 0.85:
                     sid = "result_laps"
-        if sid and self._debounced("finish", True, 2):
+        elif rel >= 30000 and ms - self._late_finish_ms >= 200:
+            # ESCAPE HATCH. Every finish path above hangs off hud_lost_since, so
+            # anything that keeps read_coins()/the lap template alive on the
+            # result screen (a stuck locked coin offset, a footer that scores as
+            # a digit) means the gate never even runs and the run hangs open for
+            # ever. The sidebar is unambiguous — measured max 0.27 across
+            # thousands of race frames — so a STRONG late match closes the run
+            # regardless. Rate-limited to 5 Hz: it only runs deep into a race
+            # while the HUD reads alive, where a couple of ms is affordable.
+            self._late_finish_ms = ms
+            sid, _ = m.best_state(frame, self.flow["finish"]["gate"]["anyOf"], 0.85, search=2)
+        if sid and self._debounced("finish", True, 2, ms):
+            # The result-screen sidebar is the authority on the lap count: when
+            # it clears its own gate it does so at 0.96-0.99 while the other
+            # variant sits at <=0.15 (12-cell fixture measurement), so a
+            # disagreement means the in-race decision was wrong. Correct it
+            # BEFORE the result reader picks its race3/race7 workflow.
+            for n in (3, 7):
+                if sid.endswith(f"sidebar_laps_{n}") and r["lapCount"] != n:
+                    r["lapCount"] = n
+                    r["lapCountCorrected"] = "sidebar"
             r["events"].append({"t": rel, "type": "finish", "sidebar": sid.split(".")[-1]})
             for key, ref in (("ghostBeaten", "won"), ("ghostLost", "lost"), ("newRecord", "new_record")):
                 tid = self.flow["finish"]["banners"].get(key)
@@ -389,7 +605,7 @@ class Analyzer:
                               ("newRecord", "banner_new_record")):
                 tid = self.flow["finish"]["banners"].get(key)
                 if isinstance(tid, str) and m.match(frame, tid, 0.75):
-                    if self._debounced(name, True, 2) and not any(
+                    if self._debounced(name, True, 2, ms) and not any(
                             e["type"] == name for e in r["events"]):
                         r["events"].append({"t": rel, "type": name})
 
@@ -397,7 +613,7 @@ class Analyzer:
         # fixes the 7-in-3 miss) + orange colour for 10. Small gated region ->
         # ~0.2 margin, so a plain read suffices. TIME-based debounce (~130ms) so
         # live frame drops don't stretch the hold and miss quick pickups.
-        val, _ = m.read_coins(frame)
+        # (`val` was read at the top of the frame.)
         if val is not None:
             if self._debounced_ms("coins", val, ms, 130) == val and val != r["coins"]:
                 r["events"].append({"t": rel, "type": "coin", "from": r["coins"], "to": val})
@@ -410,50 +626,71 @@ class Analyzer:
         # search=0 missed real crossings (measured lap "2/3" 0.60@s0 vs 0.74@s2)
         # -> whole runs got zero lap events. Only 2 templates are checked, so the
         # wider sweep costs ~0.5ms/frame — negligible next to the ~9ms racing mean.
-        fam = LAP7 if r["lapCount"] == 7 else LAP3
-        lap_seen = m.corr(frame, fam[r["lap"] - 1], search=2) >= 0.6
+        # (`c_cur`/`c_next`/`lap_seen` were read at the top of the frame.)
         if r["lap"] < r["lapCount"]:
-            c_next = m.corr(frame, fam[r["lap"]], search=2)  # fam is 1-based
-            lap_seen = lap_seen or c_next >= 0.6
-            if c_next >= 0.66 and self._debounced("lap", r["lap"] + 1, 3):
+            if c_next >= 0.66 and self._debounced("lap", r["lap"] + 1, 3, ms):
                 r["lap"] += 1
                 r["events"].append({"t": rel, "type": "lap", "lap": r["lap"]})
+                r["_delta_watch"] = ms + 4000      # the gap shows for ~3 s
+
+        # LAP DELTA — the gap to the ghost, shown centre-screen for ~3 s at the
+        # start of each new lap (ahead = green/white, behind = red/white). The
+        # NUMBER is redundant after the fact (both owners' lap times come off the
+        # result card, so the exact per-lap gap is computed there), but the sign
+        # is live: it is what an overlay shows mid-run, and it is the only gap
+        # signal at all when the ghost card turns out unreadable. Checked only in
+        # the 4 s window after a lap event, so it costs nothing the rest of the
+        # race, and only in ghost mode (a solo run shows no delta).
+        if r.get("_delta_watch") and ms <= r["_delta_watch"]                 and r.get("_delta_lap") != r["lap"]:
+            ld = self.flow.get("lapDelta") or {}
+            best, side = 0.0, None
+            for key in ("ahead", "behind"):
+                for tid in (ld.get(key) or []):
+                    c = m.corr(frame, tid, 1)
+                    if c > best:
+                        best, side = c, key
+            if side and best >= 0.75:
+                r["_delta_lap"] = r["lap"]     # one reading per lap, not per frame
+                r["events"].append({"t": rel, "type": "delta", "lap": r["lap"],
+                                    "side": side, "score": round(float(best), 3)})
 
         # mushrooms: count states + use triggers + ring-exit
-        rules = self.flow["raceRules"]["mushrooms"]
         for trig, name in ((rules["useTriggers"]["3to2"], "mushroom_use_3to2"),
                            (rules["useTriggers"]["2to1"], "mushroom_use_2to1")):
-            if m.match(frame, trig, 0.8) and self._debounced(name, True, 2):
+            if m.match(frame, trig, 0.8) and self._debounced(name, True, 2, ms):
                 if not any(e["type"] == name for e in r["events"]):
                     r["events"].append({"t": rel, "type": name})
         mid, _ = m.best_state(frame, MUSH, 0.78)
         if mid is not None:
             n = int(mid.rsplit("_", 1)[1])
-            if self._debounced("mush", n, 3) == n and n < r["mushrooms"]:
+            if self._debounced("mush", n, 3, ms) == n and n < r["mushrooms"]:
                 r["events"].append({"t": rel, "type": "mushrooms", "from": r["mushrooms"], "to": n})
                 r["mushrooms"] = n
-        ring = m.match(frame, rules["ring"], 0.7)
         if r["mushrooms"] == 1:
             if ring:
                 self.ring_lost_since = None
-            else:
+            elif val is not None or lap_seen:
+                # The ring leaving means the LAST mushroom was used — but only
+                # while the rest of the HUD is still there. At the finish, and in
+                # any dropout, the ring disappears because the whole HUD does:
+                # that fired a phantom "last mushroom used" on every run that
+                # ended holding one (and wrote it into submissions.json). With
+                # the HUD gone the timer is neither started nor cleared, so a
+                # genuine use during a gap is still reported when the HUD is back.
                 self.ring_lost_since = self.ring_lost_since or ms
                 if ms - self.ring_lost_since > 350:
                     r["events"].append({"t": rel, "type": "mushroom_use_1to0_ring_exit"})
                     r["mushrooms"] = 0
                     self.ring_lost_since = None
 
-        # abort detection: race HUD gone for 3s, or a menu gate reappears.
+        # abort detection: race HUD gone past its budget (6s, or 10s/25s once a
+        # finish/new-record banner was seen), or a menu gate reappears.
         # A seen finish banner means the line WAS crossed: the HUD legitimately
         # disappears while the result screen builds up (sidebar can take ~3s),
         # so allow 10s then close honestly as "result screen missed" instead
         # of pretending the run was quit.
-        hud_alive = val is not None or lap_seen or ring
-        # the race HUD is definitively back -> the pause is over; drop the hold so
-        # the resume is clean (and a later real quit isn't masked).
-        if hud_alive:
-            self.pause_hold_until = None
-            paused = False
+        # (`hud_alive` was computed at the top of the frame; the pause hold was
+        # already dropped there the instant the real HUD came back.)
         have_banner = any(e["type"].startswith("banner_") for e in r["events"])
         # A NEW RECORD plays a long celebration (new-ghost creation) before the
         # result screen settles — measured ~15-17s after the HUD goes, vs ~a few
@@ -469,24 +706,41 @@ class Analyzer:
             self.hud_lost_since = None
         else:
             self.hud_lost_since = self.hud_lost_since or ms
+            gone = ms - self.hud_lost_since
             budget = 25000 if have_record else (10000 if have_banner else 6000)
-            if ms - self.hud_lost_since > budget:
+            if gone > budget:
                 if have_banner:
                     # A finish banner WAS seen -> the result screen is up but its
-                    # gate didn't fire; close honestly as "result screen missed".
+                    # gate didn't fire; close honestly as "result screen missed"
+                    # (still handed to the result reader, see _close_run).
                     self._close_run(aborted=True, reason="result_skipped", ms=ms)
-                elif (m.match(frame, T + "menu_banner_cup_select", 0.8)
-                      or (m.match(frame, T + "menu_button_l")
-                          and m.match(frame, T + "menu_button_r"))):
-                    # No finish seen: only abort a LIVE race when a menu / cup
-                    # screen is actually on screen -- positive proof the player
-                    # quit. A mere HUD-anchor dropout (tunnel / dark / reflective
-                    # section, e.g. 3DS Rosalina's Ice World) must NOT abort; the
-                    # run stays alive and keeps reading until it really finishes
-                    # or the player genuinely backs out to a menu.
+                    self.state = "MENU"
+                    return
+                # No finish seen: only abort a LIVE race when a menu screen is
+                # actually on screen -- positive proof the player quit. A mere
+                # HUD-anchor dropout (tunnel / dark / reflective section) must
+                # NOT abort; the run stays alive and keeps reading until it
+                # really finishes or the player genuinely backs out.
+                # NOTE: leaving RACING here without closing the run used to
+                # happen unconditionally, which orphaned the run — the race went
+                # untracked, the finish was never detected and the times were
+                # lost. Leave the state machine in RACING unless we actually
+                # decided something.
+                where = self._menu_evidence(frame)
+                if not where:
+                    self.stable.pop("abort_menu", None)
+                elif self._debounced("abort_menu", where, 3, ms):
                     self._close_run(aborted=True, reason="hud_lost", ms=ms)
-                self.state = "MENU"
-                return
+                    self.runs[-1]["abortScreen"] = where  # which screen proved it
+                    self.state = "MENU"
+                    return
+                if gone > LOST_TRACK_MS:
+                    # Nothing recognisable for two minutes: the feed is gone
+                    # (console off, capture unplugged, an unknown screen). Close
+                    # honestly rather than keep a zombie run open for ever.
+                    self._close_run(aborted=True, reason="lost_track", ms=ms)
+                    self.state = "MENU"
+                    return
         # menu-gate abort: cup screen, or a DEBOUNCED confirm screen at a
         # stricter threshold — a single race frame that happens to correlate
         # with the banner/badge must never abort a run (seen on Baby Park).
@@ -500,9 +754,19 @@ class Analyzer:
         # briefly absent, so this menu-gate would otherwise be free to fire if a
         # pause-menu frame cross-matched. A genuine quit shows the cup/menu with
         # NO pause hint, so the hold lapses and this still aborts once it does.
+        # ...and the cc banner+badge alone is NOT enough. Those two cross-match
+        # themed scenery, and they do it on exactly the dark/reflective stretches
+        # where the HUD anchors also drop out — so "HUD gone + cc confirm" can be
+        # one and the same track section rather than a quit. The solo/ghost option
+        # row only exists on the real track-confirm screen, so requiring it as
+        # corroboration separates the two (one extra template at two anchors).
+        # 0.8, not the 0.7 the menu reader uses: the row peaks at 0.732 on race
+        # scenery (6150-frame corpus measurement) and sits at ~0.90 on the real
+        # screen, so the gate goes in that gap.
         on_confirm = ((not hud_alive) and not paused
-                      and self._confirm_screen_cc(frame, thr=0.8) is not None)
-        confirm_stable = on_confirm and self._debounced("abort_confirm", True, 3)
+                      and self._confirm_screen_cc(frame, thr=0.8) is not None
+                      and self._ghost_row(frame)[1] >= 0.8)
+        confirm_stable = on_confirm and self._debounced("abort_confirm", True, 3, ms)
         if not on_confirm:
             self.stable.pop("abort_confirm", None)
         if (not paused and not hud_alive and m.match(frame, T + "menu_button_l")
@@ -512,10 +776,19 @@ class Analyzer:
             self.ctx = self._fresh_context()
             self.state = "MENU"
             return
-        # a fresh countdown while racing = restart (never mid-pause: a resume
+        # A fresh countdown while racing = restart (never mid-pause: a resume
         # countdown could momentarily look like a race-start "3").
-        if not paused and m.match(frame, T + "countdown_3", 0.85):
-            self._arm(fno, ms, frame)
+        # Arming deliberately accepts ANY of 3/2/1 because the live pipeline
+        # drops the brief "3" — a restart has exactly the same problem, and a
+        # missed restart is worse: the old run keeps running through the new
+        # race, mixing both timelines. For 2/1 the counter must also read a
+        # fresh "00": mid-race the coin count is whatever the player collected,
+        # so that pins the digit to a real race start instead of noise.
+        if not paused:
+            cid, _ = m.best_state(frame, self.flow["raceStart"]["countdownSequence"], 0.85)
+            if cid is not None and (cid.endswith("countdown_3")
+                                    or m.match(frame, T + "hud_coins_00", 0.7)):
+                self._arm(fno, ms, frame)
 
     def _save_ocr_zones(self, frame, banner_id, ms=0):
         slug = banner_id.split(".")[-1]
@@ -590,6 +863,14 @@ class Analyzer:
             r["abortReason"] = reason
         r["endMs"] = ms
         r["finished"] = not aborted
+        # "result_skipped" means a finish banner was seen and the HUD stayed
+        # gone: the line WAS crossed and the result screen IS up, only the
+        # sidebar/lap-index gate didn't fire. Dropping it as a plain abort threw
+        # away a readable result screen, so flag it — the runner still hands it
+        # to the result reader, and a lap-sum-closed read promotes it back to a
+        # finished run (finishGateMissed keeps the provenance).
+        if reason == "result_skipped":
+            r["resultScreenLikely"] = True
         self.runs.append(r)
         self.run = None
         self.stable.clear()

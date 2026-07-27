@@ -1,0 +1,11 @@
+{
+ "abortReasons": [
+  "countdown_vanished",
+  "hud_lost",
+  "lost_track",
+  "menu_gate",
+  "restart",
+  "result_skipped"
+ ],
+ "cases": 33
+}

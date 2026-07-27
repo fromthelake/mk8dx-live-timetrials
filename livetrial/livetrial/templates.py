@@ -81,6 +81,7 @@ class TemplateDb:
                           for rec in db["collections"]["hudTemplates"] if rec.get("ocrZones")}
         self._discriminate()
         self._build_coin_last_digit()
+        self._build_lap_denominator()
 
     # Coin counter shows "00".."10" (icon + two 7-segment digits). Matching the
     # whole counter fails: the shared icon + leading "0" dominate, and "7" is a
@@ -169,6 +170,97 @@ class TemplateDb:
             return i, v
         return None, v
 
+    # 3-vs-7 laps decided by the counter's DENOMINATOR, as an ON/OFF segment
+    # test instead of a template correlation — because correlating hud_lap3_1
+    # against hud_lap7_1 cannot work:
+    #   * they are the same 134x53 image apart from one digit, so the shared
+    #     chrome dominates a full-mask match (measured margin 0.001-0.002 —
+    #     right answer, but far inside the noise);
+    #   * _discriminate's diff-region fix does not rescue it, because the diff
+    #     is mostly pixels where "3" has ink and "7" is TRANSPARENT. Those are
+    #     dropped by lap7_1's alpha mask, leaving it only 28 usable pixels —
+    #     under the 60-pixel floor, so lap7_1 silently kept a DIFFERENT (larger,
+    #     chrome-heavy) mask while lap3_1 was resampled onto 146 discriminative
+    #     pixels. The two were then scored on non-comparable pixel sets and
+    #     lap7_1 won every time: measured 0/40 correct on clear "1/3" footage,
+    #     i.e. a constant "7" predictor. (This is what the 3/7 misreads on
+    #     context-less clips were; the coin counter's subset trap, one family
+    #     over, is the same story.)
+    # So: take the pixels that are lit in "3" but NOT in "7", and ask whether
+    # the FRAME is lit there, normalised against the always-lit shared strokes
+    # (ON reference) and the counter background (OFF reference). That is
+    # illumination-invariant and needs no comparison between two templates.
+    # Calibrated on 800 samples from 10 runs across 5 capture-card clips:
+    #     3 laps -> 0.835 .. 0.887      7 laps -> 0.29 .. 0.56
+    # Dead band 0.65-0.75 sits in the gap; outside it the read is confident,
+    # inside it we return None and the caller keeps whatever it had.
+    LAP_DENOM_LIT = 150.0      # template luma above which a pixel counts as ink
+    LAP_DENOM_MIN_CONTRAST = 40.0
+    LAP_DENOM_LO, LAP_DENOM_HI = 0.65, 0.75
+
+    def _build_lap_denominator(self):
+        from PIL import Image
+        recs = {r["id"]: r for r in self.db["collections"]["hudTemplates"]}
+        try:
+            a = np.asarray(Image.open(
+                self.root / recs["hud_template.hud_lap3_1"]["assets"]["template"]["path"]).convert("RGBA"))
+            b = np.asarray(Image.open(
+                self.root / recs["hud_template.hud_lap7_1"]["assets"]["template"]["path"]).convert("RGBA"))
+            anchor = recs["hud_template.hud_lap3_1"]["anchor"]
+        except Exception:
+            self._lap_denom = None
+            return
+        if a.shape != b.shape:
+            self._lap_denom = None
+            return
+        lum = lambda im: im[:, :, :3].astype(np.float32).mean(2)  # noqa: E731
+        on3 = (a[:, :, 3] > 128) & (lum(a) > self.LAP_DENOM_LIT)
+        on7 = (b[:, :, 3] > 128) & (lum(b) > self.LAP_DENOM_LIT)
+        only3 = on3 & ~on7          # strokes the "3" has and the "7" lacks
+        shared = on3 & on7          # the "1/" etc — always lit, the ON reference
+        off = (a[:, :, 3] > 128) & (b[:, :, 3] > 128) & ~on3 & ~on7  # OFF reference
+        if only3.sum() < 30 or shared.sum() < 60 or off.sum() < 60:
+            self._lap_denom = None
+            return
+        self._lap_denom = {
+            "anchor": anchor, "h": a.shape[0], "w": a.shape[1],
+            "only": np.where(only3), "on": np.where(shared), "off": np.where(off),
+        }
+
+    def read_lap_count(self, frame, search=2):
+        """3 or 7 from the in-race lap counter, or None when not confident
+        (counter absent/animating, or the ratio lands in the dead band)."""
+        d = self._lap_denom
+        if not d:
+            return None
+        g = frame[:, :, :3].astype(np.float32).mean(2)
+        H, W = g.shape
+        ax, ay = d["anchor"]["x"], d["anchor"]["y"]
+        ys_on, xs_on = d["on"]
+        ys_off, xs_off = d["off"]
+        ys_o3, xs_o3 = d["only"]
+        best = None
+        for dy in range(-search, search + 1):
+            for dx in range(-search, search + 1):
+                x, y = ax + dx, ay + dy
+                if x < 0 or y < 0 or y + d["h"] > H or x + d["w"] > W:
+                    continue
+                on = g[ys_on + y, xs_on + x].mean()
+                off = g[ys_off + y, xs_off + x].mean()
+                # align on the strongest ON/OFF contrast: that is where the
+                # counter really sits, independent of which digit is shown
+                if best is None or on - off > best[0]:
+                    best = (on - off, g[ys_o3 + y, xs_o3 + x].mean(), on, off)
+        if best is None or best[0] < self.LAP_DENOM_MIN_CONTRAST:
+            return None
+        _, lit, on, off = best
+        ratio = (lit - off) / (on - off)
+        if ratio >= self.LAP_DENOM_HI:
+            return 3
+        if ratio <= self.LAP_DENOM_LO:
+            return 7
+        return None
+
     def _discriminate(self):
         """For state families (coins, laps, mushrooms) re-sample each template on the
         pixels where the family members DIFFER: the shared chrome (coin icon, flag
@@ -200,11 +292,17 @@ class TemplateDb:
                 continue  # sizes differ; keep full-mask sampling
             stack = np.stack([i[:, :, :3].astype(np.int16) for _, i in imgs])
             diff = (stack.max(axis=0) - stack.min(axis=0)).mean(axis=2) > 28
-            for (r, img) in imgs:
-                mask = (img[:, :, 3] > 128) & diff
-                ys, xs = np.where(mask)
-                if len(ys) < 60:
-                    continue
+            masks = [(r, img, np.where((img[:, :, 3] > 128) & diff)) for (r, img) in imgs]
+            # ALL-OR-NOTHING. Skipping just the members with too few diff pixels
+            # left them on a different (larger, chrome-heavy) mask than their
+            # resampled siblings, so their scores were no longer comparable —
+            # and best_state compares exactly those scores. That is what made
+            # lap7_1 beat lap3_1 on every frame of a clear "1/3" (28 usable
+            # pixels vs 146). If any member can't be discriminated, the whole
+            # family keeps its full masks and stays internally consistent.
+            if any(len(ys) < 60 for _, _, (ys, _xs) in masks):
+                continue
+            for (r, img, (ys, xs)) in masks:
                 if len(ys) > MAX_SAMPLE:
                     idx = np.random.RandomState(1).choice(len(ys), MAX_SAMPLE, replace=False)
                     ys, xs = ys[idx], xs[idx]
