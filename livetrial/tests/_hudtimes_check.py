@@ -51,11 +51,19 @@ def expected(run: dict) -> list:
 
 
 def scan(clip: Path) -> list:
-    """Every distinct delta the clip shows, in order, one per display window."""
+    """Every delta the clip shows, one per display window.
+
+    TRIGGERED by the frozen yellow lap time, which appears at the same instant
+    as the delta and is far easier to detect (the clock reader is exact on every
+    clip tested). Blind scanning needed dist == 0 as a stand-in presence test,
+    and that rejected real reads: Sunshine Airport's +0:03.278 was decoded
+    perfectly on 3 frames and thrown away by a frames >= 4 gate. With the window
+    supplying the presence test, near-misses can vote too.
+    """
     cap = cv2.VideoCapture(str(clip))
     if not cap.isOpened():
         return []
-    found, window, gap = [], [], 0
+    found, cur = [], None
     i = 0
     while True:
         ok, fr = cap.read()
@@ -66,20 +74,22 @@ def scan(clip: Path) -> list:
             continue
         if fr.shape[1] != 1280 or fr.shape[0] != 720:
             fr = cv2.resize(fr, (1280, 720), interpolation=cv2.INTER_AREA)
-        d = H.read_delta(fr)
-        if d and d.get("dist") == 0:
-            window.append(d)
-            gap = 0
-        elif window:
-            gap += 1
-            if gap > 15:                  # ~1 s of nothing closes the window
-                v = H.vote(window)
-                if v and v.get("frames", 0) >= 4:
+        if H.clock_is_lap_time(fr):
+            if cur is None:
+                cur = {"n": 0, "deltas": []}
+            cur["n"] += 1
+            d = H.read_delta(fr)
+            if d and d.get("dist", 9) <= 1:
+                cur["deltas"].append(d)
+        elif cur is not None:
+            if cur["n"] >= 8:                    # a real freeze, not a flicker
+                v = H.vote(cur["deltas"], max_dist=1)
+                if v:
                     found.append(v)
-                window, gap = [], 0
-    if window:
-        v = H.vote(window)
-        if v and v.get("frames", 0) >= 4:
+            cur = None
+    if cur and cur["n"] >= 8:
+        v = H.vote(cur["deltas"], max_dist=1)
+        if v:
             found.append(v)
     cap.release()
     return found

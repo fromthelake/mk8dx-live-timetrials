@@ -159,7 +159,7 @@ def read_delta(frame) -> dict | None:
             "text": f"{sign}{d[0]}:{d[1]}{d[2]}.{d[3]}{d[4]}{d[5]}"}
 
 
-def vote(readings: list) -> dict | None:
+def vote(readings: list, max_dist: int = 0) -> dict | None:
     """Pick the consensus across a window. The delta pulses through a washed-out
     phase where a frame can decode wrongly, so the value most frames agree on
     wins — the same lesson as the name strip, where 'longest wins' let a
@@ -169,7 +169,11 @@ def vote(readings: list) -> dict | None:
     # those still produce a syntactically valid time — letting them vote turned
     # a correct +0:16.428 into +0:15.423. Requiring dist == 0 uses the decode
     # itself as the presence test, which template correlation cannot do here.
-    vals = [r for r in readings if r and r.get("dist", 9) == 0]
+    # max_dist 0 when the caller has no independent presence test and needs the
+    # decode itself to serve as one; 1 when the window is already known to hold
+    # a delta (e.g. triggered by the frozen yellow lap time), where insisting on
+    # a perfect match throws away correct reads.
+    vals = [r for r in readings if r and r.get("dist", 9) <= max_dist]
     if not vals:
         return None
     tally: dict = {}
