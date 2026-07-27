@@ -171,6 +171,8 @@ def _delta_digit(gray, col: dict, dx: float, dy: float):
     sx, sy = g["glyphW"] / 65.0, (gy1 - gy0) / 95.0
     offs = g.get("segOffsets") or {}
     sl, ss = g.get("segLong", 20.0), g.get("segShort", 10.0)
+    pth = float(g.get("pixelThresh", 0.55))   # how bright a pixel must be
+    afrac = float(g.get("areaFrac", 0.55))    # ...and how much of the bar must be
     x0, tilt = col["x"], col.get("tilt", C.SHEAR)
     on, conf = set(), 0.0
     lo, hi = np.percentile(gray, 10), np.percentile(gray, 90)
@@ -187,9 +189,17 @@ def _delta_digit(gray, col: dict, dx: float, dy: float):
         y1, x1 = int(cy - h / 2), int(cx - w / 2)
         if y1 < 0 or x1 < 0 or y1 + h > gray.shape[0] or x1 + w > gray.shape[1]:
             return None, 9, 0.0
-        v = (float(gray[y1:y1 + h, x1:x1 + w].mean()) - lo) / span
-        conf += abs(v - 0.45)
-        if v > 0.45:
+        # AREA fraction, not the mean. A mean over a small box lights up on a
+        # faint grey smudge that is visibly not a segment — which is how a 9 was
+        # read as an 8. A real segment is a bright BAR: most of its area clears
+        # the threshold. Requiring a fraction of lit pixels ignores a stray
+        # bright pixel and a soft wash alike.
+        patch = (gray[y1:y1 + h, x1:x1 + w] - lo) / span
+        if patch.size == 0:
+            return None, 9, 0.0
+        frac = float((patch > pth).mean())
+        conf += abs(frac - afrac)
+        if frac >= afrac:
             on.add(name)
     best, bestd, second = None, 10, 10
     for d, pat in C.DIGITS.items():

@@ -100,6 +100,8 @@
    0
   ]
  },
- "segLong": 10,
- "segShort": 9
+ "segLong": 10.0,
+ "segShort": 7.0,
+ "pixelThresh": 0.55,
+ "areaFrac": 0.4
 }

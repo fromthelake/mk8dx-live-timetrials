@@ -129,6 +129,16 @@ function draw() {
         }
       }
     }
+    // the sign cell — '+' has a vertical stem, '-' does not. Drawn so it can be
+    // placed by eye like everything else; it was invisible before, which made
+    // every negative delta silently read as positive.
+    if (CELL && G.signBox) {
+      const [sxx, sww] = G.signBox;
+      c.strokeStyle = "#ffd54a";
+      c.strokeRect(sxx * z, 22 + gy0 * z, sww * z, (gy1 - gy0) * z);
+      c.fillStyle = "#ffd54a"; c.font = "10px system-ui";
+      c.fillText("sign", sxx * z + 2, 22 + gy0 * z + 10);
+    }
     stage.appendChild(cv);
     lines.push(m);
   }
@@ -158,12 +168,16 @@ function decode(m) {
       const b = segBox(k, col, gy0, gy1, sx, sy);
       const w = Math.max(2, Math.floor(b.w)), h = Math.max(2, Math.floor(b.h));
       const x1 = Math.floor(b.cx - w / 2), y1 = Math.floor(b.cy - h / 2);
-      let s = 0, n = 0;
+      // AREA fraction, matching the reader: a real segment is a bright bar, so
+      // most of its area must clear the threshold. A mean lights up on a faint
+      // grey smudge, which is how a 9 read as an 8.
+      let lit = 0, n = 0;
       for (let y = y1; y < y1 + h; y++) for (let x = x1; x < x1 + w; x++) {
         if (x < 0 || y < 0 || x >= rw || y >= rh) continue;
-        s += gray[y * rw + x]; n++;
+        if ((gray[y * rw + x] - lo) / span > (G.pixelThresh ?? 0.55)) lit++;
+        n++;
       }
-      if (n && (s / n - lo) / span > 0.45) on.add(k);
+      if (n && lit / n >= (G.areaFrac ?? 0.55)) on.add(k);
     }
     let best = "?", bd = 99, second = 99;
     for (const d in DIGITS) {
@@ -197,13 +211,14 @@ function field(obj, key, label, after) {
   const r = document.createElement("div"); r.className = "row";
   r.innerHTML = `<label>${label}</label>`;
   const i = document.createElement("input");
-  i.type = "number"; i.step = String(label).includes("tilt") ? "0.002" : "1"; i.value = obj[key];
+  i.type = "number"; i.step = /tilt|thresh|frac/.test(String(label)) ? "0.02" : "1"; i.value = obj[key];
   const set = v => { obj[key] = v; i.value = v; draw(); };
   i.oninput = () => set(parseFloat(i.value));
   i.onkeydown = e => {
     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
     e.preventDefault();
-    const st = String(label).includes("tilt") ? 0.002 : (e.shiftKey ? 10 : 1);
+    const st = /tilt/.test(String(label)) ? 0.002
+             : /thresh|frac/.test(String(label)) ? 0.02 : (e.shiftKey ? 10 : 1);
     set(Math.round(((parseFloat(i.value) || 0) + (e.key === "ArrowUp" ? st : -st)) * 1000) / 1000);
   };
   r.appendChild(i);
@@ -222,6 +237,12 @@ function panel() {
     sh.appendChild(field(o, "v", i ? "row bottom" : "row top"));
   });
   sh.appendChild(field(G, "glyphW", "glyph w"));
+  [0, 1].forEach(j => {
+    const o = { get v() { return G.signBox[j]; }, set v(n) { G.signBox[j] = n; } };
+    sh.appendChild(field(o, "v", j ? "sign w" : "sign x"));
+  });
+  sh.appendChild(field(G, "pixelThresh", "px thresh"));
+  sh.appendChild(field(G, "areaFrac", "area frac"));
   sh.appendChild(field(G, "segLong", "bar long"));
   sh.appendChild(field(G, "segShort", "bar short"));
   // per-segment nudges, shared by every column
