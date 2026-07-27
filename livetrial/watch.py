@@ -58,6 +58,14 @@ def _describe(e: dict) -> str:
         return "Last mushroom used (ring exit)"
     if t.startswith("mushroom_use"):
         return None  # the count event right after it tells the story
+    if t == "delta":
+        # The database only ships the ahead/behind INDICATOR templates for the
+        # in-race gap (detection.timeTrialFlow.lapDelta) — there is no ROI or
+        # digit template for the number itself, so a magnitude was never
+        # available here. Say which side, and say it is a side: falling through
+        # to the raw type printed a bare bullet with nothing in it.
+        side = "AHEAD of" if e.get("side") == "ahead" else "BEHIND"
+        return f"Lap {e.get('lap', '?')} — {side} the ghost"
     if t == "finish":
         return "FINISH — result screen"
     if t == "banner_won":
@@ -262,6 +270,14 @@ def video_stream(path: str, speed: float = 1.0, holder: dict | None = None):
             time.sleep(wait)
         if holder is not None:
             holder["raw"] = frame
+            # SOURCE time, not wall time: at --speed != 1 the wall clock runs
+            # faster than the footage, so every event timestamp would be
+            # compressed while the result screen still reports real race times.
+            # Splits are binned against those real times, so a mushroom used on
+            # lap 3 landed in lap 1. Feeding the source timebase keeps the run's
+            # timeline and the card in the same units at any speed (and it is
+            # identical to wall time at speed 1.0).
+            holder["src_ms"] = int(fno / fps * 1000)
         yield frame
         fno += 1
 
@@ -357,8 +373,10 @@ class Recorder:
                 if preroll:
                     for jpg in preroll:
                         f = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
-                        if f is None or f.shape[1] != w or f.shape[0] != h:
+                        if f is None:
                             continue
+                        if f.shape[1] != w or f.shape[0] != h:
+                            f = cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA)
                         b = f.tobytes()
                         try:  # sampled ~15fps -> write twice for 30fps timing
                             proc.stdin.write(b); proc.stdin.write(b)
@@ -377,12 +395,17 @@ class Recorder:
             self._writer.start()
 
     def write(self, frame: np.ndarray) -> None:
-        """Enqueue one full-res frame. Copies to independent bytes here (the
-        source buffer is reused by the capture reader) — cheap; the blocking
-        encoder write happens on the writer thread."""
+        """Enqueue one frame at the clip's size. Copies to independent bytes
+        here (the source buffer is reused by the capture reader) — cheap; the
+        blocking encoder write happens on the writer thread. Anything that does
+        not match the clip size is scaled: the recording resolution can be
+        CAPPED below the capture card's (storage.Settings.recordHeight), and a
+        4K card would otherwise write ~62 GB/hour."""
         q = self._q
         if q is None:
             return
+        if self.size and (frame.shape[1], frame.shape[0]) != self.size:
+            frame = cv2.resize(frame, self.size, interpolation=cv2.INTER_AREA)
         try:
             q.put_nowait(frame.tobytes())
         except queue.Full:
@@ -485,12 +508,20 @@ def main():
 
     t0 = time.monotonic()
     narrator = Narrator()
+    # newest raw frame (media thread) + the source timestamp when replaying a file
+    holder: dict = {}
 
     live_source = Path(f"live:{source_name}").name  # matches RunStore.snapshot()'s disk-derived source
 
+    def now_ms():
+        """Pipeline clock: wall time live, source time for recorded playback
+        (so --speed != 1 can't compress the run timeline, see video_stream)."""
+        src = holder.get("src_ms")
+        return int((time.monotonic() - t0) * 1000) if src is None else src
+
     def persist(run):
         # rewrite the session report so completed runs survive a restart
-        ms = int((time.monotonic() - t0) * 1000)
+        ms = now_ms()
         # stamp each run once with a stable wall-clock at close: the report
         # mtime is shared by every run in a session (the whole file is
         # rewritten each time), so sorting/displaying by it collapsed all of a
@@ -531,10 +562,23 @@ def main():
     # cvtColor/resize/imencode at once, so an uncapped pool oversubscribes cores
     # and steals the headroom libx264 needs. (OMP/MKL caps are set at import.)
     cv2.setNumThreads(2)
+    try:
+        st0 = store.storage_status(max_age=0.0)
+        print(f"clips on disk: {st0['totals']['clips']} "
+              f"({st0['totals']['bytes'] / (1024 ** 3):.1f} GB), "
+              f"{st0['disk']['freeBytes'] / (1024 ** 3):.0f} GB free")
+        for w in st0.get("warnings", []):
+            print(f"  [{w['level']}] {w['text']}")
+        if store.settings.autoCleanup:
+            r0 = store.cleanup()
+            if r0.get("freedBytes"):
+                print(f"  retention: removed {len(r0['removed'])} clip(s), "
+                      f"{r0['freedBytes'] / (1024 ** 3):.1f} GB freed")
+    except Exception as e:
+        print(f"  (storage check skipped: {e})")
     print(f"capturing '{source_name}' — dashboard: http://127.0.0.1:{args.port}/")
     frames = 0
     clock_txt, clock_ms = None, 0
-    holder: dict = {}
     stream = (video_stream(args.play_video, args.speed, holder) if args.play_video
               else ffmpeg_stream(args.dshow_name, args.dshow_size, args.dshow_fps, holder))
 
@@ -583,9 +627,39 @@ def main():
 
     threading.Thread(target=media_loop, daemon=True).start()
     rec_hold_until = 0
+    low_disk_warned = False
+    storage_at = 0
+    rec_run = None      # run number the currently-recording clip belongs to
+
+    def stop_clip(ms):
+        done = rec.stop()
+        store.record.update(active=False, file=None)
+        # A finished clip is the natural moment to enforce the retention
+        # budget: the inventory just changed and nothing is being written.
+        if store.settings.autoCleanup:
+            try:
+                res = store.cleanup()
+                if res.get("freedBytes"):
+                    narrator.note(ms, f"Storage: {len(res['removed'])} old clip(s) removed, "
+                                      f"{res['freedBytes'] / (1024 ** 3):.1f} GB freed")
+                for w in res.get("warnings", []):
+                    if w["level"] in ("warn", "alert"):
+                        narrator.note(ms, "⚠ " + w["text"])
+            except Exception:
+                pass
+        if done is None:
+            return
+        store.record["clips"] = (store.record.get("clips") or [])[-11:] + [done.name]
+        narrator.note(ms, f"Clip saved: {done.name}")
+        # only auto run-clips carry the "_runNN" tag; announce those as a
+        # fully-recorded run. Manual ad-hoc clips get "Clip saved" only, and an
+        # ABORTED run (returned to menus, no result) does NOT get the "saved —
+        # start next/retry" line — it had no times to save.
+        if "_run" in done.name and proc.runs and not proc.runs[-1].get("aborted"):
+            narrator.note(ms, f"Run {proc.runs[-1]['run']} recorded")
     try:
         for raw in stream:
-            ms = int((time.monotonic() - t0) * 1000)
+            ms = now_ms()
             frame = normalize(raw)
             proc.feed(frame, ms)
             frames += 1
@@ -601,34 +675,59 @@ def main():
             # becomes a clip from ~15s pre-roll (track pick + cc registration)
             # through the read result screen, +2.5s tail. The manual REC
             # button only adds ad-hoc recording outside runs.
-            want = bool(store.record.get("manual")) or \
-                proc.state in ("ARMED", "RACING") or proc.pending is not None
+            manual = bool(store.record.get("manual"))
+            # recordVideo off = stills only. The end-screen JPEG is still written
+            # for every run (runner._close_pending), so the evidence survives;
+            # only the bulky clip is skipped. An explicit REC press still works.
+            want = manual or (getattr(store.settings, "recordVideo", True)
+                              and (proc.state in ("ARMED", "RACING") or proc.pending is not None))
+            # which run the footage now belongs to (None outside a run)
+            cur_run = (len(proc.runs) + 1
+                       if proc.state in ("ARMED", "RACING") else rec_run)
             if want:
                 rec_hold_until = ms + 2500
-                if not rec.active:
-                    manual = bool(store.record.get("manual"))
+                # A NEW run started while the previous clip was still rolling —
+                # a restart (RACING -> ARMED with no gap at all) or a retry
+                # inside the 2.5 s tail. Without this the second run was
+                # recorded INTO the first run's file, still tagged with the
+                # first run's number, and had no clip of its own. Cut here so
+                # every run keeps its own clip.
+                if rec.active and not manual and rec_run is not None \
+                        and cur_run is not None and cur_run != rec_run:
+                    stop_clip(ms)
+                # Disk floor: refuse to START a clip when the storage policy
+                # says the disk is too low. Recording is the only thing here
+                # that can fill a disk, and a half-written clip on a full disk
+                # takes the session down with it — better to lose the clip and
+                # keep analysing. (An already-running clip finishes normally.)
+                if not rec.active and store.record.get("blocked"):
+                    if not low_disk_warned:
+                        low_disk_warned = True
+                        narrator.note(ms, "⚠ Recording paused — disk below the free-space floor")
+                elif not rec.active:
                     tag = "" if manual else f"_run{len(proc.runs) + 1:02d}"
                     # record at the capture card's full resolution (crop_active),
                     # not the 720p analysis canvas — clips stay crisp for sharing
                     rraw = holder.get("raw")
                     rc = crop_active(rraw) if rraw is not None else frame
                     rsize = (rc.shape[1], rc.shape[0])  # (w, h)
+                    cap = int(getattr(store.settings, "recordHeight", 0) or 0)
+                    if cap and rsize[1] > cap:      # never upscale, only cap
+                        rsize = (int(round(cap * rsize[0] / rsize[1])) // 2 * 2, cap)
                     rec.start(out / f"clip_{datetime.now():%H%M%S}{tag}.mp4",
                               rsize, preroll=None if manual else list(preroll))
                     preroll.clear()
+                    rec_run = None if manual else cur_run
                     store.record.update(active=True, file=rec.path.name, sinceMs=ms)
             elif rec.active and ms > rec_hold_until:
-                done = rec.stop()
-                store.record.update(active=False, file=None)
-                if done is not None:
-                    store.record["clips"] = (store.record.get("clips") or [])[-11:] + [done.name]
-                    narrator.note(ms, f"Clip saved: {done.name}")
-                    # only auto run-clips carry the "_runNN" tag; announce those as a
-                    # fully-recorded run. Manual ad-hoc clips get "Clip saved" only,
-                    # and an ABORTED run (returned to menus, no result) does NOT get
-                    # the "saved — start next/retry" line — it had no times to save.
-                    if "_run" in done.name and proc.runs and not proc.runs[-1].get("aborted"):
-                        narrator.note(ms, f"Run {proc.runs[-1]['run']} recorded")
+                stop_clip(ms)
+                rec_run = None
+            if ms - storage_at > 15000:
+                storage_at = ms
+                try:
+                    store.storage_status(max_age=0.0)
+                except Exception:
+                    pass
             ctx = proc.an.ctx
             tn = ctx.get("trackName") or {}
             store.set_live_state({
@@ -647,7 +746,7 @@ def main():
     finally:
         stop_preview.set()
         rec.stop()
-        proc.finalize(int((time.monotonic() - t0) * 1000))
+        proc.finalize(now_ms())
         persist(None)
         print(f"session saved: {out}")
     if args.play_video:

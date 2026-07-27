@@ -9,14 +9,30 @@ time closed, with per-field best-score consensus over a few frames.
 
 from __future__ import annotations
 
+from collections import deque
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 from .engine import Analyzer
 from .identity import IdentityReader, identity_confident, merge_identity
 from .results import ResultReader, merge
 from .templates import TemplateDb
+
+# Temporal median stack for identity. The capture card is deterministic, but
+# the result cards are TRANSLUCENT: the race scene keeps moving behind them, so
+# the same slot changes between frames. Measured on settled result screens:
+# a player card over a static backdrop varies by a pixel-std of 0.97 (i.e. it is
+# the same image every frame), while a card over a moving camera reaches 38.8 —
+# and the true part then loses on 3 of 18 frames, with the margin swinging from
+# +0.12 to -0.19. A per-pixel median over the frames the reader already visits
+# cancels that: the icon is the only thing that does NOT move, so it survives
+# while the scene behind averages out (6/6 measured cases rank-1, margin
+# +0.075..+0.116). Cards live inside this band, so only it is stacked.
+STACK_MIN = 3             # frames needed before stacking is worth it
+STACK_MAX = 7
+STACK_BAND = (95, 600, 520, 1260)   # y1, y2, x1, x2 — both result cards
 
 READ_DELAY_MS = 2000      # skip the digit roll animation
 READ_INTERVAL_MS = 330    # sample cadence on the result screen
@@ -32,6 +48,14 @@ class RunProcessor:
         self.an = Analyzer(self.tdb, 1000.0, self.out, use_easyocr=use_easyocr)
         self.reader = ResultReader()
         self.identity = IdentityReader(easyocr_reader=self.an._reader)
+        # The card prints names in the console's language; tell the matcher which
+        # one so it does not have to search all 14 locales (see identity.py).
+        try:
+            from . import storage as _st
+            from . import identity as _id
+            _id.set_locales(_st.Settings.load().locales())
+        except Exception:
+            pass
         self.on_run = on_run
         self.pending = None
         self._last_state = "MENU"
@@ -53,9 +77,13 @@ class RunProcessor:
         self.an.feed(frame, ms)  # Analyzer fps=1000 -> fno==ms
         if len(self.an.runs) > runs_before:
             new = self.an.runs[-1]
-            if new["finished"]:
-                self.pending = {"run": new, "since": ms, "last": 0,
-                                "best": None, "identity": {}, "id_tries": {}}
+            # `resultScreenLikely`: a finish banner was seen and the HUD stayed
+            # gone, so the result screen IS up even though the finish gate never
+            # fired. Read it like a normal finish instead of discarding a run
+            # whose times are sitting right there on screen.
+            if new["finished"] or new.get("resultScreenLikely"):
+                self.pending = {"run": new, "since": ms, "last": 0, "best": None,
+                                "identity": {}, "id_tries": {}, "stack": deque(maxlen=STACK_MAX)}
             elif self.on_run:
                 self.on_run(new)  # aborted runs complete immediately
         if self.pending is not None:
@@ -88,15 +116,52 @@ class RunProcessor:
                     p["best"] = alt_read
                     p["identity"] = {}
                     p["id_tries"] = {}
+        # END-SCREEN STILL — kept for EVERY run, whatever happens to the video.
+        # The clip is bulk that a retention budget will eventually reclaim (and
+        # some setups record no video at all), but the result screen is the
+        # evidence: times, both loadouts, the banner. It is one ~200 KB JPEG per
+        # run, so it survives every cleanup. Prefer the frame where the player's
+        # time CLOSED — settled by definition, digits no longer rolling.
+        if p.get("endscreen") is None or (
+                not p.get("endscreenSettled")
+                and ((p["best"] or {}).get("player") or {}).get("lapSumOk")):
+            p["endscreen"] = bgr.copy()
+            p["endscreenSettled"] = bool(((p["best"] or {}).get("player") or {}).get("lapSumOk"))
+        # keep the settled card region for the median stack (see STACK_* above)
+        y1, y2, x1, x2 = STACK_BAND
+        p["stack"].append(bgr[y1:y2, x1:x2].copy())
         want = [o for o in ("player", "ghost")
                 if (p["best"].get(o) or {}).get("lapSumOk")
                 and p["id_tries"].get(o, 0) < ID_TRIES_MAX
                 and not identity_confident(p["identity"].get(o))]
         if want:
-            ids = self.identity.read(bgr, r["lapCount"], owners=tuple(want))
+            src = bgr
+            if len(p["stack"]) >= STACK_MIN:
+                src = bgr.copy()
+                src[y1:y2, x1:x2] = np.median(np.stack(p["stack"]), axis=0).astype(np.uint8)
+            # Is the ghost a Nintendo staff ghost? Only the TIME can prove it —
+            # a player may pick any name, including one edit away from a staff
+            # name — so the ghost name is only canonicalised once its total
+            # matches the database staff time for this course+cc exactly.
+            ctx = r.get("context") or {}
+            gres = p["best"].get("ghost") or {}
+            # loadout is only available once a previous frame has been read, so
+            # it strengthens the retries; the total+laps gate stands on its own
+            gid = p["identity"].get("ghost") or {}
+            gload = {k: (gid.get(f) or {}).get("id") for k, f in
+                     (("characterId", "character"), ("bodyId", "kart"),
+                      ("tireId", "wheel"), ("gliderId", "glider"))}
+            staff = self.identity.is_staff_ghost(
+                (ctx.get("trackName") or {}).get("trackId"), ctx.get("cc"),
+                gres.get("totalMs"), gres.get("lapTimesMs"),
+                {k: v for k, v in gload.items() if v})
+            # icons from the median stack, name text from this sharp frame
+            ids = self.identity.read(src, r["lapCount"], owners=tuple(want), text_src=bgr,
+                                     staff_ghost=staff)
             for o in want:
                 if ids.get(o):
-                    self._save_evidence(bgr, r, o, ids[o])
+                    # evidence shows what the matcher actually saw (the stack)
+                    self._save_evidence(src, r, o, ids[o])
                     p["identity"][o] = merge_identity(p["identity"].get(o), ids[o])
                     p["id_tries"][o] = p["id_tries"].get(o, 0) + 1
         done_ids = all(
@@ -144,10 +209,31 @@ class RunProcessor:
         p, self.pending = self.pending, None
         if p is None:
             return
-        p["run"]["results"] = p["best"]
-        p["run"]["identity"] = {k: v for k, v in p["identity"].items() if v}
+        run = p["run"]
+        # A run closed as "result screen missed" whose times DID close on the
+        # lap sum is a finished run after all — the only thing that failed was
+        # the on-screen gate, and the lap sum is the stronger evidence. Promote
+        # it, keeping the provenance so the dashboard can flag it.
+        if run.pop("resultScreenLikely", False) and \
+                ((p["best"] or {}).get("player") or {}).get("lapSumOk"):
+            run["finished"] = True
+            run["aborted"] = False
+            run["finishGateMissed"] = run.pop("abortReason", None)
+        still = p.get("endscreen")
+        if still is not None:
+            try:
+                self.out.mkdir(parents=True, exist_ok=True)
+                name = f"run_{run['run']:02d}_endscreen.jpg"
+                if cv2.imwrite(str(self.out / name), still,
+                               [int(cv2.IMWRITE_JPEG_QUALITY), 90]):
+                    run["endscreenFile"] = f"{self.out.name}/{name}"
+                    run["endscreenSettled"] = bool(p.get("endscreenSettled"))
+            except Exception:
+                pass
+        run["results"] = p["best"]
+        run["identity"] = {k: v for k, v in p["identity"].items() if v}
         if self.on_run:
-            self.on_run(p["run"])
+            self.on_run(run)
 
     def finalize(self, ms: int) -> None:
         if self.pending is not None:
