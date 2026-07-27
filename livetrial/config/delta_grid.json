@@ -2,9 +2,9 @@
  "version": 3,
  "note": "Ghost-delta digit geometry. Columns are {x, tilt}: x is the cell's left edge at the BOTTOM row, tilt is px of x per px of y, so a cell is a parallelogram. SEVEN segments (the database ships nine, but two appear in no digit pattern). One bar size, segLong x segShort, turned 90 degrees for the verticals. segOffsets nudges each segment, shared across columns. Edit at /deltagrid.",
  "roi": [
-  520,
+  540,
   314,
-  220,
+  198,
   31
  ],
  "glyphRows": [
@@ -13,59 +13,59 @@
  ],
  "glyphW": 21,
  "signBox": [
-  2,
-  14
+  1,
+  21
  ],
  "columns": {
   "+": [
    {
-    "x": 45,
+    "x": 25,
     "tilt": -0.138
    },
    {
-    "x": 80,
+    "x": 60,
     "tilt": -0.138
    },
    {
-    "x": 105,
+    "x": 85,
     "tilt": -0.138
    },
    {
-    "x": 140,
+    "x": 120,
     "tilt": -0.138
    },
    {
-    "x": 165,
+    "x": 145,
     "tilt": -0.138
    },
    {
-    "x": 191,
+    "x": 171,
     "tilt": -0.138
    }
   ],
   "-": [
    {
-    "x": 42,
+    "x": 22,
     "tilt": -0.138
    },
    {
-    "x": 77,
+    "x": 57,
     "tilt": -0.138
    },
    {
-    "x": 102,
+    "x": 82,
     "tilt": -0.138
    },
    {
-    "x": 137,
+    "x": 117,
     "tilt": -0.138
    },
    {
-    "x": 162,
+    "x": 142,
     "tilt": -0.138
    },
    {
-    "x": 188,
+    "x": 167,
     "tilt": -0.138
    }
   ]
@@ -92,7 +92,7 @@
    0
   ],
   "right_bottom": [
-   -2,
+   -1,
    0
   ],
   "middle_bottom_edge": [
@@ -100,8 +100,9 @@
    0
   ]
  },
- "segLong": 10.0,
- "segShort": 7.0,
+ "segLong": 10,
+ "segShort": 7,
  "pixelThresh": 0.55,
- "areaFrac": 0.4
+ "areaFrac": 0.4,
+ "stemRatio": 0.24
 }

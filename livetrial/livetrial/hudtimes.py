@@ -231,11 +231,19 @@ def _read_sign(gray) -> str | None:
         return None
     norm = (cell.astype(np.float32) - lo) / max(hi - lo, 1.0)
     h, w = norm.shape
-    mid_rows = norm[int(h * 0.42):int(h * 0.58), :].mean()          # the shared bar
-    mid_cols = norm[:, int(w * 0.40):int(w * 0.60)].mean()          # the '+' stem
-    if mid_rows < 0.35:
+    # A '+' has a vertical STEM reaching above and below the shared bar; a '-'
+    # is only the bar. So compare ink well clear of the bar against the bar
+    # itself. The previous test sampled a vertical band through the middle,
+    # which overlaps the bar and is therefore high for BOTH glyphs — it read
+    # every sign as '-' once the box was placed accurately, which broke all ten
+    # positives while the four negatives passed.
+    bar = norm[int(h * 0.40):int(h * 0.60), :].mean()
+    if bar < 0.30:
         return None
-    return "+" if mid_cols > mid_rows * 0.72 else "-"
+    above = norm[0:int(h * 0.32), :].max(axis=0).mean()
+    below = norm[int(h * 0.68):, :].max(axis=0).mean()
+    stem = (above + below) / 2.0
+    return "+" if stem > bar * float(g.get("stemRatio", 0.55)) else "-"
 
 
 def read_delta(frame) -> dict | None:
