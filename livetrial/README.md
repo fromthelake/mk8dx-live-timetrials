@@ -38,10 +38,36 @@ Add `--lan` to reach it from a phone/tablet on the same network.
 Re-analyze a recorded clip (e.g. to test): the same `analyze.py`, or replay it
 live with `watch.py --play-video <clip.mp4> [--speed 2.0]`.
 
-Server endpoints: `/` dashboard · `/api/runs` (runs + live state + submissions)
-· `/api/meta` (names/icons/stats/records catalog from database.json) ·
-`/api/archive?key=` · `/assets/<path>` (Clean Assets images) · `/runs/<path>`
-(evidence crops) · `/api/preview.jpg` · `/api/stream.mjpg` (~15fps MJPEG).
+Server endpoints: `/` dashboard · `/overlay` (transparent OBS browser source) ·
+`/grid` (result-card geometry calibration — see `config/CARD_GRID.md`) ·
+`/api/runs` (runs + live state + submissions) · `/api/meta` (names/icons/stats/
+records catalog from database.json) · `/api/archive?key=` · `/api/pin?key=` ·
+`/api/category?key=&value=nsc|sc` · `/api/storage` · `/api/storage/cleanup` ·
+`/api/settings` · `/api/export.csv` · `/api/export.json` (rival share file) ·
+`/api/export/package?key=` (zip: run.json + submission + end-screen still +
+VERIFICATION.txt) · `/api/export/vertical?file=` (9:16 clip via ffmpeg) ·
+`/assets/<path>` (Clean Assets images) · `/runs/<path>` (evidence crops and
+end-screen stills) · `/api/preview.jpg` · `/api/stream.mjpg` (~15fps MJPEG).
+
+### Competitive features
+
+- **Category** — every run is `nsc` (no shortcut) or `sc` (shortcut), tagged on
+  the run detail. It is a separate event, not a variation: PBs, analytics and
+  goals are all keyed `track|cc|category` so an SC run never overwrites an NSC
+  personal best. Never inferred — the tool cannot see a shortcut.
+- **Goals tab** — per-cc/category board of every course against the Nintendo
+  staff ghost and the world record, worst gap first (that is the to-do list).
+- **Analytics** — attempts, median, consistency (σ), theoretical best from your
+  own best laps, per-lap loss vs your best lap, and exact per-lap gap to the
+  ghost taken from both result cards.
+- **Session recap** — one line per session day: attempts, finished, PBs set and
+  total time gained.
+- **Rivals** — `/api/export.json` produces a share file; import a friend's with
+  the header button and their time appears beside yours.
+- **OBS overlay** — `/overlay?scale=1.4&pos=tl` as a Browser Source.
+- **End-screen still** — every finished run keeps `run_NN_endscreen.jpg` even
+  when the clip is deleted or video recording is turned off entirely, and the
+  still is verified re-readable (see below).
 
 ## Folder layout
 
@@ -216,15 +242,43 @@ Assets README recommendations — POST-ready.
 
 ## Validation status
 
-| What | Result |
-|---|---|
-| Temporal layer vs `docs/example_analysis/` | 0 diffs (4 runs, every event/timestamp) |
-| Times (reference video) | 8/8 owner reads lap-sum-exact (3-lap + 7-lap; won/lost banners agree with time deltas) |
-| Identities (known-truth fields) | 19/20 correct; miss = dim-ghost wheel lookalike |
-| Names | "Light-Blue Yoshi" exact; ghost names best-effort raw OCR ("Nin★Chris", pixel-case "BAwSer") |
-| Live recording (6 min, capture card) | track+cc+mode on all runs, correct 3/7 laps, full event tracking |
-| Live throughput | ~28-30fps real time (temporal layer); reads/identity only post-finish |
-| Regression discipline | every engine change re-validated against the reference baseline (must stay green) |
+Everything below is a command you can re-run. `easyocr` is required for track-name
+reading — use the venv that has it (`..\.venv\Scripts\python.exe`); without it
+every track resolves to `None` and the corpus comparison reports false regressions.
+
+| Suite | Command | Result |
+|---|---|---|
+| Temporal state machine | `tests\test_temporal.py` | 31/31 synthetic cases; abort paths exercised: `menu_gate` `restart` `countdown_vanished` `hud_lost` `lost_track` `result_skipped` |
+| Session corpus (18 clips) | `tests\replay_corpus.py --compare runs\_corpus_base runs\_corpus_new` | all invariants hold |
+| Capture-card corpus (9 clips) | same, vs `runs\_cc_base` | 13 runs: 10 finished (10/10 lap-sum exact), 3 aborted, 2 noise clips → 0 runs |
+| Result-screen scenarios | `tests\test_scenarios.py` | 12/12 cells (3/7 lap × win/lose/solo × slot offsets) |
+| Identity self-audit | `tests\_identity_self_audit.py` | characters 79/79, tires 22/22, gliders 62/62, bodies 245/254 clean; 0 cross-base misranks |
+| Identity vs frames | `tests\_id_scorer.py` | player 48/48, ghost parts 24/24 |
+| Golden templates | `tests\_golden_audit.py` | 42 goldens, 0 failures |
+| Flags | `tests\_flag_self_audit.py` | 110/110 clean, 108/110 washed. One genuinely confusable pair: Nicaragua/El Salvador (close on *both* the whole box and the colour grid). Washed failures: Chad→Romania, Singapore→Indonesia |
+| End-screen stills | `tests\_endscreen_check.py <corpus dir>` | 16/16 re-readable — times AND full loadout recovered from the JPEG |
+| Card grid | `tests\test_grid.py` | 9/9 structural rules; geometry documented in `config/CARD_GRID.md`, calibrated at `/grid`, scored by `tests\_grid_check.py` |
+| Card names | `tests\test_names.py` | 10/10 logic cases; end to end **27/27** player names match the icon's character; staff ghosts resolve to canonical `Nin★X` |
+| Storage & retention | `tests\test_storage.py` | 10/10 cases |
+| Size model vs reality | `tests\_storage_estimate_check.py` | duration median −4%, whole library +22% (conservative) |
+| Dashboard views | `tests\dashboard_render_check.js` (needs a server) | every view, both languages, no `undefined`/`NaN`; positive checks on category toggle, WR combo, analytics, goals, recap, rival restore |
+| Coverage gaps | `tests\coverage_report.py runs\_corpus_new runs\_cc_new` | see below |
+| Live throughput | — | ~28-30fps real time (temporal layer); reads/identity only post-finish |
+
+### What is NOT validated
+
+`coverage_report.py` exists to say this out loud rather than let a green suite
+imply it. As of the last run:
+
+- **200cc has never been seen.** Zero runs in either corpus. Every 200cc number
+  the tool produces is untested. Capture a 200cc run before trusting it.
+- **`lost_track`** (feed dies mid-race) is covered synthetically only — no
+  recording of a real unplugged capture card exists.
+- **Flag ids have no ground truth.** The self-audit proves the matcher is
+  self-consistent, not that it picked the right country.
+- **Shortcut vs no-shortcut is user-tagged**, never inferred, by design.
+- 50cc/100cc are unseen too, but they carry no records and no competitive
+  meaning — the report marks them minor.
 
 ## Known limitations
 
