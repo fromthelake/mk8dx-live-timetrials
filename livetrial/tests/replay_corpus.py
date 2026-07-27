@@ -72,6 +72,12 @@ def summarize(runs: list, clip: str, frames: int, path: str = "") -> dict:
             "ghost": _owner(r.get("results"), "ghost"),
             "eventCounts": counts,
             "events": [[e["type"], e["t"]] for e in (r.get("events") or [])],
+            # lapTime/delta carry a VALUE, and a bare [type, t] pair hides it —
+            # which is how a whole run of inverted signs stayed invisible in the
+            # corpus while every count looked right
+            "hudTimes": [{k: e.get(k) for k in ("type", "lap", "text", "ms")}
+                         for e in (r.get("events") or [])
+                         if e["type"] in ("lapTime", "delta")],
             "identity": ident,
         })
     return {"clip": clip, "path": path, "frames": frames, "runs": out}
