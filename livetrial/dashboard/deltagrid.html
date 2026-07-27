@@ -1,0 +1,255 @@
+<meta charset="utf-8">
+<title>LiveTrial — ghost-delta digit calibration</title>
+<style>
+:root { color-scheme: dark; --bg:#14140f; --pan:#1e1e18; --ln:#33332a; --ink:#e8e8dd;
+        --dim:#9a9a8a; --acc:#ffd54a; --ok:#57d977; --bad:#ff6b6b; }
+* { box-sizing: border-box; }
+html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
+             font:13px/1.45 "Segoe UI", system-ui, sans-serif; }
+#wrap { display:flex; height:100vh; }
+#left { flex:1; min-width:0; display:flex; flex-direction:column; }
+#bar { display:flex; gap:8px; align-items:center; padding:8px 10px;
+       border-bottom:1px solid var(--ln); flex-wrap:wrap; }
+#stage { flex:1; overflow:auto; padding:12px; }
+canvas { image-rendering:pixelated; display:block; margin-bottom:10px;
+         box-shadow:0 3px 14px #0009; }
+#side { width:360px; border-left:1px solid var(--ln); overflow-y:auto; background:var(--pan); }
+h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim);
+     margin:14px 10px 6px; }
+button, select, input { font:inherit; background:#2a2a22; color:var(--ink);
+                        border:1px solid var(--ln); border-radius:7px; padding:4px 9px; }
+button { cursor:pointer; } button.on { background:var(--acc); color:#1a1a12;
+                                       font-weight:700; border-color:transparent; }
+.row { display:flex; align-items:center; gap:6px; margin:3px 10px; }
+.row label { width:78px; color:var(--dim); font-size:12px; }
+.row input { width:72px; text-align:right; padding:3px 6px; }
+.hint { color:var(--dim); font-size:11.5px; margin:6px 10px 12px; }
+#score { padding:8px 10px; font-family:ui-monospace,Consolas,monospace; font-size:11.5px;
+         white-space:pre-wrap; border-top:1px solid var(--ln); }
+.ok { color:var(--ok); } .bad { color:var(--bad); }
+kbd { background:#2a2a22; border:1px solid var(--ln); border-radius:4px; padding:0 4px; }
+</style>
+
+<div id="wrap">
+  <div id="left">
+    <div id="bar">
+      <select id="grp">
+        <option value="+">positive (behind)</option>
+        <option value="-">negative (ahead)</option>
+        <option value="*">all</option>
+      </select>
+      <select id="zoom"><option>2</option><option selected>3</option><option>4</option></select>
+      <button id="btnSeg" class="on">segment boxes</button>
+      <button id="btnCell" class="on">glyph cells</button>
+      <span style="flex:1"></span>
+      <button id="btnSave">save</button>
+      <button id="btnReset">reload</button>
+    </div>
+    <div id="stage"></div>
+  </div>
+  <div id="side">
+    <h2>shared</h2>
+    <div id="shared"></div>
+    <h2>columns — <span id="grpname">positive</span></h2>
+    <div id="cols"></div>
+    <div class="hint">Click a field then <kbd>↑</kbd><kbd>↓</kbd> to nudge 1 px,
+      <kbd>Shift</kbd> for 10. <b>→</b>/<b>←</b> beside a column shifts it and every
+      column after it. Positive and negative keep their own columns because the
+      <code>−</code> glyph is narrower than <code>+</code>, so the digits after it
+      sit further left.</div>
+    <div id="score"></div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let G = null, MAN = [], IMGS = {}, SEG = true, CELL = true;
+
+/* the canonical 7-segment cell and digit patterns, mirrored from
+   detection.sevenSegment so the overlay shows exactly what the decoder reads */
+let SEGS = {}, DIGITS = {};
+
+const grp = () => $("#grp").value;
+
+function cols(sign) { return G.columns[sign === "-" ? "-" : "+"]; }
+
+function draw() {
+  if (!G || !MAN.length) return;
+  const stage = $("#stage"); stage.innerHTML = "";
+  const z = +$("#zoom").value;
+  const [rx, ry, rw, rh] = G.roi;
+  const [gy0, gy1] = G.glyphRows;
+  const sy = (gy1 - gy0) / 95.0, sx = G.glyphW / 65.0;
+  let lines = [];
+  for (const m of MAN) {
+    if (grp() !== "*" && m.sign !== grp()) continue;
+    const im = IMGS[m.file];
+    if (!im || !im.complete) continue;
+    const cv = document.createElement("canvas");
+    cv.width = rw * z; cv.height = rh * z + 22;
+    const c = cv.getContext("2d");
+    c.imageSmoothingEnabled = false;
+    c.drawImage(im, rx, ry, rw, rh, 0, 22, rw * z, rh * z);
+    c.fillStyle = "#000"; c.fillRect(0, 0, cv.width, 22);
+    c.fillStyle = "#fff"; c.font = "12px system-ui";
+    c.fillText(`${m.expectedText}   ${m.track.replace("track.", "")} lap${m.lap}`, 5, 15);
+    const X = cols(m.sign);
+    c.lineWidth = 1;
+    for (const gx of X) {
+      if (CELL) {
+        c.strokeStyle = "#4ad6ff";
+        c.strokeRect(gx * z, 22 + gy0 * z, G.glyphW * z, (gy1 - gy0) * z);
+      }
+      if (SEG) {
+        c.strokeStyle = "#ff5bd7";
+        for (const k in SEGS) {
+          const [bx, by, bw, bh] = SEGS[k];
+          const cy = gy0 + (by + bh / 2) * sy;
+          const cx = gx + (bx + bw / 2) * sx + G.shear * (cy - gy1);
+          const w = Math.max(2, bw * sx * 0.7), h = Math.max(2, bh * sy * 0.7);
+          c.strokeRect((cx - w / 2) * z, 22 + (cy - h / 2) * z, w * z, h * z);
+        }
+      }
+    }
+    stage.appendChild(cv);
+    lines.push(m);
+  }
+  score(lines);
+}
+
+/* decode client-side so the readout follows every nudge with no round-trip */
+function decode(m) {
+  const im = IMGS[m.file];
+  if (!im || !im.complete) return null;
+  const [rx, ry, rw, rh] = G.roi, [gy0, gy1] = G.glyphRows;
+  const cn = document.createElement("canvas"); cn.width = rw; cn.height = rh;
+  const cx2 = cn.getContext("2d"); cx2.imageSmoothingEnabled = false;
+  cx2.drawImage(im, rx, ry, rw, rh, 0, 0, rw, rh);
+  const px = cx2.getImageData(0, 0, rw, rh).data;
+  const gray = new Float32Array(rw * rh);
+  for (let i = 0; i < rw * rh; i++)
+    gray[i] = 0.114 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.299 * px[i * 4 + 2];
+  const srt = Float32Array.from(gray).sort();
+  const lo = srt[Math.floor(srt.length * .10)], hi = srt[Math.floor(srt.length * .90)];
+  const span = Math.max(20, hi - lo);
+  const sy = (gy1 - gy0) / 95.0, sx = G.glyphW / 65.0;
+  let out = "";
+  for (const gx of cols(m.sign)) {
+    const on = new Set();
+    for (const k in SEGS) {
+      const [bx, by, bw, bh] = SEGS[k];
+      const cy = gy0 + (by + bh / 2) * sy;
+      const cxx = gx + (bx + bw / 2) * sx + G.shear * (cy - gy1);
+      const w = Math.max(2, Math.floor(bw * sx * .7)), h = Math.max(2, Math.floor(bh * sy * .7));
+      const x1 = Math.floor(cxx - w / 2), y1 = Math.floor(cy - h / 2);
+      let s = 0, n = 0;
+      for (let y = y1; y < y1 + h; y++) for (let x = x1; x < x1 + w; x++) {
+        if (x < 0 || y < 0 || x >= rw || y >= rh) continue;
+        s += gray[y * rw + x]; n++;
+      }
+      if (n && (s / n - lo) / span > 0.45) on.add(k);
+    }
+    let best = "?", bd = 99, second = 99;
+    for (const d in DIGITS) {
+      const pat = DIGITS[d];
+      let dist = 0;
+      for (const k in SEGS) {
+        const a = on.has(k), b = pat.includes(k);
+        if (a !== b) dist++;
+      }
+      if (dist < bd) { best = d; second = bd; bd = dist; } else if (dist < second) second = dist;
+    }
+    out += (bd > 1 || second - bd < 1) ? "?" : best;
+  }
+  return out;
+}
+
+function score(list) {
+  let ok = 0, rows = [];
+  for (const m of list) {
+    const got = decode(m);
+    const want = m.expectedText.replace(/[+\-:.]/g, "");
+    const good = got === want;
+    if (good) ok++;
+    rows.push(`${good ? "ok  " : "BAD "} ${m.expectedText.padEnd(11)} got ${(got || "??????")}`);
+  }
+  $("#score").innerHTML = `<b class="${ok === list.length ? "ok" : "bad"}">`
+    + `${ok}/${list.length} decode correctly</b>\n` + rows.join("\n");
+}
+
+function field(obj, key, label, after) {
+  const r = document.createElement("div"); r.className = "row";
+  r.innerHTML = `<label>${label}</label>`;
+  const i = document.createElement("input");
+  i.type = "number"; i.step = key === "shear" ? "0.002" : "1"; i.value = obj[key];
+  const set = v => { obj[key] = v; i.value = v; draw(); };
+  i.oninput = () => set(parseFloat(i.value));
+  i.onkeydown = e => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    const st = key === "shear" ? 0.002 : (e.shiftKey ? 10 : 1);
+    set(Math.round(((parseFloat(i.value) || 0) + (e.key === "ArrowUp" ? st : -st)) * 1000) / 1000);
+  };
+  r.appendChild(i);
+  if (after) after(r);
+  return r;
+}
+
+function panel() {
+  const sh = $("#shared"); sh.innerHTML = "";
+  ["x", "y", "w", "h"].forEach((k, i) => {
+    const o = { get v() { return G.roi[i]; }, set v(n) { G.roi[i] = n; } };
+    sh.appendChild(field(o, "v", "roi " + k));
+  });
+  [0, 1].forEach(i => {
+    const o = { get v() { return G.glyphRows[i]; }, set v(n) { G.glyphRows[i] = n; } };
+    sh.appendChild(field(o, "v", i ? "row bottom" : "row top"));
+  });
+  sh.appendChild(field(G, "glyphW", "glyph w"));
+  sh.appendChild(field(G, "shear", "shear"));
+
+  const cs = $("#cols"); cs.innerHTML = "";
+  const sign = grp() === "-" ? "-" : "+";
+  $("#grpname").textContent = sign === "-" ? "negative (ahead)" : "positive (behind)";
+  const arr = G.columns[sign];
+  const names = ["M", "S1", "S2", "ms1", "ms2", "ms3"];
+  arr.forEach((_, i) => {
+    const o = { get v() { return arr[i]; }, set v(n) { arr[i] = n; } };
+    cs.appendChild(field(o, "v", names[i], r => {
+      for (const [txt, d] of [["←", -1], ["→", 1]]) {
+        const b = document.createElement("button");
+        b.textContent = txt; b.style.padding = "2px 7px";
+        b.title = "shift this column and all after it";
+        b.onclick = () => { for (let j = i; j < arr.length; j++) arr[j] += d; panel(); draw(); };
+        r.appendChild(b);
+      }
+    }));
+  });
+}
+
+async function load() {
+  G = await (await fetch("api/deltagrid")).json();
+  const meta = await (await fetch("api/deltagrid/segments")).json();
+  SEGS = meta.segs; DIGITS = meta.digits;
+  MAN = await (await fetch("api/deltagrid/refs")).json();
+  let pending = MAN.length;
+  MAN.forEach(m => {
+    const im = new Image();
+    im.onload = () => { if (--pending <= 0) { panel(); draw(); } };
+    im.src = "api/deltagrid/ref?f=" + encodeURIComponent(m.file);
+    IMGS[m.file] = im;
+  });
+}
+
+$("#grp").onchange = () => { panel(); draw(); };
+$("#zoom").onchange = draw;
+$("#btnSeg").onclick = e => { SEG = !SEG; e.target.classList.toggle("on", SEG); draw(); };
+$("#btnCell").onclick = e => { CELL = !CELL; e.target.classList.toggle("on", CELL); draw(); };
+$("#btnReset").onclick = load;
+$("#btnSave").onclick = async () => {
+  const r = await fetch("api/deltagrid", { method: "POST", body: JSON.stringify(G) });
+  $("#score").textContent = (await r.json()).ok ? "saved to config/delta_grid.json"
+                                                : "save FAILED";
+};
+load();
+</script>

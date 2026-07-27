@@ -484,7 +484,18 @@ def make_handler(store: RunStore):
 
         def do_POST(self):
             path = self.path.split("?")[0]
-            if path == "/api/grid":
+            if path == "/api/deltagrid":
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    body = self.rfile.read(n)
+                    json.loads(body)
+                    (DASH.parent / "config" / "delta_grid.json").write_text(
+                        body.decode("utf-8"), encoding="utf-8")
+                    self._send(200, b'{"ok":true}', "application/json")
+                except Exception as e:  # noqa: BLE001
+                    self._send(400, json.dumps({"ok": False, "error": str(e)}).encode(),
+                               "application/json")
+            elif path == "/api/grid":
                 try:
                     n = int(self.headers.get("Content-Length") or 0)
                     body = self.rfile.read(n)
@@ -529,6 +540,30 @@ def make_handler(store: RunStore):
                 from urllib.parse import parse_qs, urlparse
                 mode = (parse_qs(urlparse(self.path).query).get("mode") or ["3lap"])[0]
                 self._send(200, json.dumps(_grid_assets(mode)).encode(), "application/json")
+            elif path in ("/deltagrid", "/deltagrid.html"):
+                self._send(200, (DASH / "deltagrid.html").read_bytes(),
+                           "text/html; charset=utf-8")
+            elif path == "/api/deltagrid":
+                gp = DASH.parent / "config" / "delta_grid.json"
+                self._send(200 if gp.is_file() else 404,
+                           gp.read_bytes() if gp.is_file()
+                           else b'{"error":"run tests/_delta_harvest.py first"}',
+                           "application/json")
+            elif path == "/api/deltagrid/refs":
+                mp = DASH.parent / "config" / "delta_refs" / "manifest.json"
+                self._send(200 if mp.is_file() else 404,
+                           mp.read_bytes() if mp.is_file() else b"[]", "application/json")
+            elif path == "/api/deltagrid/ref":
+                from urllib.parse import parse_qs, urlparse
+                f = (parse_qs(urlparse(self.path).query).get("f") or [""])[0]
+                rp = (DASH.parent / "config" / "delta_refs" / f).resolve()
+                base = (DASH.parent / "config" / "delta_refs").resolve()
+                if rp.is_file() and str(rp).startswith(str(base)):
+                    self._send(200, rp.read_bytes(), "image/png")
+                else:
+                    self._send(404, b"no such reference", "text/plain")
+            elif path == "/api/deltagrid/segments":
+                self._send(200, json.dumps(_delta_segments()).encode(), "application/json")
             elif path == "/api/export/vertical":
                 from urllib.parse import parse_qs, urlparse
                 q = parse_qs(urlparse(self.path).query)
@@ -757,6 +792,17 @@ def main():
     ap.add_argument("--lan", action="store_true", help="also reachable on the local network (phone/tablet)")
     args = ap.parse_args()
     serve(RunStore(Path(args.runs_dir)), args.port, lan=args.lan)
+
+
+def _delta_segments() -> dict:
+    """The canonical 7-segment cell and digit patterns the decoder uses, so the
+    calibrator draws exactly the boxes that are sampled rather than a likeness."""
+    try:
+        from livetrial import clock as _c
+    except Exception:
+        return {"segs": {}, "digits": {}}
+    return {"segs": {k: list(v) for k, v in _c.SEGS.items()},
+            "digits": {d: sorted(p) for d, p in _c.DIGITS.items()}}
 
 
 # --- card-grid calibration helpers -------------------------------------------

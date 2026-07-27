@@ -1,0 +1,33 @@
+{
+ "roi": [
+  523,
+  306,
+  234,
+  48
+ ],
+ "glyphRows": [
+  9,
+  42
+ ],
+ "glyphW": 20.4,
+ "shear": -0.138,
+ "columns": {
+  "+": [
+   40,
+   76,
+   102,
+   136,
+   160,
+   188
+  ],
+  "-": [
+   37,
+   73,
+   99,
+   133,
+   157,
+   185
+  ]
+ },
+ "note": "Ghost-delta digit geometry. Positive and negative keep separate columns: the - glyph is narrower than +, so every digit after it sits further left. Edit at /deltagrid, score with tests/_hudtimes_check.py."
+}
