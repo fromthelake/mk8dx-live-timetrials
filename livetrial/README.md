@@ -40,7 +40,8 @@ live with `watch.py --play-video <clip.mp4> [--speed 2.0]`.
 
 Server endpoints: `/` dashboard · `/overlay` (transparent OBS browser source) ·
 `/grid` (result-card geometry calibration — see `config/CARD_GRID.md`) ·
-`/deltagrid` (in-race lap time + ghost delta — see `config/HUD_TIMES.md`) ·
+`/deltagrid` (lap-clock + ghost-delta digit calibration — see `config/HUD_TIMES.md`) ·
+`/api/staffsplits` (Nintendo staff-ghost lap splits recovered so far) ·
 `/api/runs` (runs + live state + submissions) · `/api/meta` (names/icons/stats/
 records catalog from database.json) · `/api/archive?key=` · `/api/pin?key=` ·
 `/api/category?key=&value=nsc|sc` · `/api/storage` · `/api/storage/cleanup` ·
@@ -69,6 +70,14 @@ end-screen stills) · `/api/preview.jpg` · `/api/stream.mjpg` (~15fps MJPEG).
 - **End-screen still** — every finished run keeps `run_NN_endscreen.jpg` even
   when the clip is deleted or video recording is turned off entirely, and the
   still is verified re-readable (see below).
+- **Live lap times and ghost delta** — at every non-final lap crossing the game
+  freezes the clock on that lap's time and, in a ghost race, shows the signed
+  gap. Both are recorded as `lapTime` / `delta` events. These are
+  ENTERTAINMENT-GRADE: the result screen remains the only source of record for
+  accepted times. See `config/HUD_TIMES.md`.
+- **Staff-ghost splits** — the database has Nintendo staff TOTALS for all 192
+  entries but no lap splits. Every staff-ghost race you finish recovers one,
+  gated on a three-way proof (total, lap sum, loadout). `/api/staffsplits`.
 
 ## Folder layout
 
@@ -258,7 +267,8 @@ every track resolves to `None` and the corpus comparison reports false regressio
 | Golden templates | `tests\_golden_audit.py` | 42 goldens, 0 failures |
 | Flags | `tests\_flag_self_audit.py` | 110/110 clean, 108/110 washed. One genuinely confusable pair: Nicaragua/El Salvador (close on *both* the whole box and the colour grid). Washed failures: Chad→Romania, Singapore→Indonesia |
 | End-screen stills | `tests\_endscreen_check.py <corpus dir>` | 16/16 re-readable — times AND full loadout recovered from the JPEG |
-| In-race HUD times | `tests\_hudtimes_check.py` | 14/14 lap times and 14/14 ghost deltas exact on the reference set; the session corpus records 16 lapTime + 16 delta events, exactly what the result cards predict |
+| In-race HUD times | `tests\_hudtimes_check.py` | **60/60 lap times and 60/60 ghost deltas** match the result cards across both corpora — the cards predict every value independently, so each recorded run is its own answer key |
+| Staff-ghost splits | `tests	est_staffsplits.py` | 8/8 cases (mostly rejections); 5 of 192 database entries recovered so far from recorded races |
 | Card grid | `tests\test_grid.py` | 9/9 structural rules; geometry documented in `config/CARD_GRID.md`, calibrated at `/grid`, scored by `tests\_grid_check.py` |
 | Card names | `tests\test_names.py` | 10/10 logic cases; end to end **27/27** player names match the icon's character; staff ghosts resolve to canonical `Nin★X` |
 | Storage & retention | `tests\test_storage.py` | 10/10 cases |

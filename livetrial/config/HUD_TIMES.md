@@ -1,8 +1,8 @@
 # In-race HUD times — the lap clock and the ghost delta
 
 Two things the game shows for about three seconds at every lap crossing. Both
-are read as DIGITS. Geometry lives in `delta_grid.json`; calibrate it at
-`/deltagrid` and score it against `delta_refs/`.
+are read as DIGITS. Geometry lives in `delta_grid.json` and `clock_grid.json`;
+calibrate both at `/deltagrid` (pick the target) and score against `delta_refs/`.
 
 ```bash
 python livetrial/tests/_delta_harvest.py     # rebuild the reference set
@@ -46,13 +46,13 @@ an offset was the original mistake.
 
 ---
 
-## 3. Geometry model (`delta_grid.json`)
+## 3. Geometry model (`delta_grid.json`, `clock_grid.json`)
 
 * **columns** — a list of `{x, tilt}` per glyph. `x` is the cell's left edge at
   the BOTTOM row; `tilt` is px of x per px of y. A cell is a PARALLELOGRAM:
   horizontal top and bottom, parallel tilted sides, which is what an italic
   7-segment glyph is. One global shear could not express a per-digit lean.
-* **separate columns per sign** — `-` is narrower than `+`, so every digit after
+* **separate columns per sign** (delta only; the clock has one set) — `-` is narrower than `+`, so every digit after
   it sits ~3 px further left. Reading the sign wrong selects the wrong columns
   and then nothing decodes at all.
 * **SEVEN segments** — `detection.sevenSegment` ships nine boxes, but
@@ -73,16 +73,16 @@ made a bug look like correct behaviour. Area-based sampling reads both exactly.
 
 ### The sign
 
-`+` has a vertical stem above and below the shared bar; `-` is only the bar. So
-ink well clear of the bar (top 32%, bottom 32%) is compared against the bar
-itself, with `stemRatio` as the knob. The earlier test sampled a vertical band
-through the middle, which overlaps the bar and is therefore high for BOTH
-glyphs — it was measuring the bar twice, and only appeared to work while the
-sign box was misplaced.
+`+` has a vertical stem through the cell; `-` is only the bar. So the measure is
+the **vertical EXTENT of ink in the centre columns** (`stemExtent`, 0.64): a `-`
+occupies a thin band, a `+` spans the cell.
 
-`stemRatio` is a wide plateau: every value from **0.10 to 0.38** gives 14/14, so
-0.24 sits in the middle. That width is what distinguishes a real separation from
-a fit to the reference set.
+Two earlier attempts failed and are worth knowing. Sampling a vertical band
+through the middle measures the bar BOTH glyphs share, so it read every sign the
+same. Comparing band means above and below the bar is fooled by anything bright
+underneath — on capture-card footage `below` read 0.624 for a plain `-` and
+every sign inverted while the digits stayed perfect. Extent is what physically
+distinguishes them.
 
 ---
 
@@ -93,9 +93,11 @@ Circuit produced 17 candidate windows for 2 real deltas**. A window only counts
 once the DECODED clock value repeats (`HUD_FREEZE_FRAMES`, 6). A running clock
 changes every frame; a reported time does not.
 
-The tint also pulses, so short gaps are bridged (`HUD_WINDOW_GAP`, 12) rather
-than splitting one report into fragments that each fall under the threshold —
-one lap's report arrived as 13 / 56 / 12 frames before that was added.
+The tint also pulses, so gaps are bridged (`HUD_WINDOW_GAP`, 45 frames = 1.5 s)
+rather than splitting one report into fragments that each fall under the
+threshold. Measured on Baby Park, whose ~10 s laps are the tightest spacing in
+the game: laps 2-6 fragment with ~0.2 s gaps, but lap 1 has a 1.3 s
+interruption, and at 12 frames its pieces never merged.
 
 Measured freezes hold **41–47** same-value frames, so the threshold has a wide
 margin.
@@ -114,15 +116,36 @@ Ground truth costs nothing: the delta at lap N equals
 read off the result card with the lap sum closed. Every recorded ghost run is
 its own answer key, on a path independent of the HUD digits.
 
+Both readers are calibrated at `/deltagrid` — pick the target (`ghost delta` or
+`race clock`). They share one geometry model and one segment table, served to the
+calibrator over an API so the overlay is the decoder's own sampling.
+
 | check | result |
 |---|---|
-| `delta_refs/` (14 frames, 8 tracks, both signs, incl. `+2:35.268`) | **14/14** exact |
-| same references, clock reader, uncalibrated | **14/14** exact |
-| session corpus | 16 lapTime + 16 delta events — exactly what the cards predict |
-| `clip_131839` values vs cards | `0:45.998 / +0:01.359`, `0:42.652 / +0:01.760` — exact |
+| reference frames, both targets | **exact** |
+| **recorded lap times vs the result cards, both corpora** | **60/60** |
+| **recorded ghost deltas vs the result cards, both corpora** | **60/60** |
+| session corpus | every lapTime and delta the cards predict, and no others |
 
 `_delta_harvest.py` selects reference frames using the freeze test and the
 player's known lap times, and takes the most legible frame of each window (the
 middle often lands in the washed-out phase of the pulse). A clip whose window
 count disagrees with the number of predicted deltas is SKIPPED rather than
 mapped positionally, since that would file a frame under the wrong lap and sign.
+
+---
+
+## 6. One implementation, not two
+
+Three separate bugs here were the same mistake: a second copy of the logic that
+drifted from the first, and each time the COPY was what lied.
+
+- the delta trigger scanned on colour while production used the freeze
+- `_hudtimes_check` re-derived the trigger instead of reading what was recorded
+- the calibrator decoded at (0,0) while the readers search +/-1, so a correctly
+  placed glyph showed as unreadable
+
+The rule this leaves: anything that judges a reader must consume the reader, not
+resemble it. The segment table and digit patterns reach the calibrator over an
+API for exactly that reason, and the check reads the events the engine wrote.
+
