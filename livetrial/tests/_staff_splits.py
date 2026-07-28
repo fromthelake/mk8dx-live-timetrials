@@ -21,6 +21,12 @@ RUNS = HERE.parent / "runs"
 
 
 def main() -> int:
+    # staff ghosts are named "Nin★Yuya" — the star is not decoration, it is
+    # part of the name we match on, and a cp1252 console kills the report on it
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--runs", default=str(RUNS))

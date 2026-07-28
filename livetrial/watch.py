@@ -58,14 +58,18 @@ def _describe(e: dict) -> str:
         return "Last mushroom used (ring exit)"
     if t.startswith("mushroom_use"):
         return None  # the count event right after it tells the story
+    if t == "lapTime":
+        # hudtimes.py reads the frozen lap clock, so the ticker can show the
+        # time itself. Falling through to the raw type printed the bare word
+        # "lapTime" next to the delta line.
+        return f"Lap {e.get('lap', '?')} — {e.get('text', '?')}"
     if t == "delta":
-        # The database only ships the ahead/behind INDICATOR templates for the
-        # in-race gap (detection.timeTrialFlow.lapDelta) — there is no ROI or
-        # digit template for the number itself, so a magnitude was never
-        # available here. Say which side, and say it is a side: falling through
-        # to the raw type printed a bare bullet with nothing in it.
+        # The magnitude used to be unavailable here (indicator templates only,
+        # no digits) and this printed a side with no number. hudtimes.py now
+        # decodes it; e["text"] is missing only on pre-hudtimes runs.
         side = "AHEAD of" if e.get("side") == "ahead" else "BEHIND"
-        return f"Lap {e.get('lap', '?')} — {side} the ghost"
+        gap = f"{e['text']} " if e.get("text") else ""
+        return f"Lap {e.get('lap', '?')} — {gap}{side} the ghost"
     if t == "finish":
         return "FINISH — result screen"
     if t == "banner_won":

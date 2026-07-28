@@ -623,7 +623,8 @@ const STR = {
           lap: "Ronde", mushrooms: "Paddenstoel gebruikt", mushroom_use_3to2: "1e paddenstoel",
           mushroom_use_2to1: "2e paddenstoel", mushroom_use_1to0_ring_exit: "Laatste paddenstoel",
           banner_won: "Ghost verslagen 🏅", banner_lost: "Verloren van ghost", banner_new_record: "NIEUW RECORD 🏆",
-          deltaAhead: "voor op de ghost", deltaBehind: "achter op de ghost" },
+          deltaAhead: "voor op de ghost", deltaBehind: "achter op de ghost",
+          lapTime: "Rondetijd" },
     recapWin: (c, m, d) => `Je pakte ${c} munten, gebruikte ${m} paddenstoel${m === 1 ? "" : "en"} en was ${d} sneller dan je ghost. 🎉`,
     recapLose: (c, m, d) => `Je pakte ${c} munten, gebruikte ${m} paddenstoel${m === 1 ? "" : "en"} en kwam ${d} tekort op je ghost.`,
     recapSolo: (c, m) => `Je pakte ${c} munten en gebruikte ${m} paddenstoel${m === 1 ? "" : "en"}.`,
@@ -723,7 +724,8 @@ const STR = {
           lap: "Lap", mushrooms: "Mushroom used", mushroom_use_3to2: "1st mushroom",
           mushroom_use_2to1: "2nd mushroom", mushroom_use_1to0_ring_exit: "Last mushroom",
           banner_won: "Ghost beaten 🏅", banner_lost: "Lost to ghost", banner_new_record: "NEW RECORD 🏆",
-          deltaAhead: "ahead of the ghost", deltaBehind: "behind the ghost" },
+          deltaAhead: "ahead of the ghost", deltaBehind: "behind the ghost",
+          lapTime: "Lap time" },
     recapWin: (c, m, d) => `You grabbed ${c} coins, used ${m} mushroom${m === 1 ? "" : "s"} and beat your ghost by ${d}. 🎉`,
     recapLose: (c, m, d) => `You grabbed ${c} coins, used ${m} mushroom${m === 1 ? "" : "s"} and finished ${d} behind your ghost.`,
     recapSolo: (c, m) => `You grabbed ${c} coins and used ${m} mushroom${m === 1 ? "" : "s"}.`,
@@ -1805,12 +1807,14 @@ function eventsPanel(r) {
     if (e.type === "coin") return `${evd.coin} ${e.from} → ${e.to}`;
     if (e.type === "lap") return `${evd.lap} ${e.lap}`;
     if (e.type === "mushrooms") return `${evd.mushrooms} (${e.to} over)`;
-    // The in-race gap has NO magnitude: the database ships only ahead/behind
-    // indicator templates, no digits. Without this the row rendered as a bare
-    // bullet. The exact per-lap gap is in the analytics panel, read off both
-    // result cards, which is more accurate than an OCR of a transient HUD.
+    // Both of these now carry the digits the HUD showed (hudtimes.py reads
+    // them off the frozen clock). e.text is absent only on runs recorded
+    // before that landed, so the side/lap wording still has to stand alone.
+    if (e.type === "lapTime")
+      return `${evd.lap} ${e.lap} — ${evd.lapTime} ${e.text || ""}`.trim();
     if (e.type === "delta")
-      return `${evd.lap} ${e.lap} — ${e.side === "ahead" ? evd.deltaAhead : evd.deltaBehind}`;
+      return `${evd.lap} ${e.lap} — ${e.text ? e.text + " " : ""}`
+           + `${e.side === "ahead" ? evd.deltaAhead : evd.deltaBehind}`;
     return evd[e.type] || e.type;
   };
   return `<div class="panel"><details class="evd"><summary>${T("eventLog")}</summary>
