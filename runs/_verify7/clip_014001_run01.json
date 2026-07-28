@@ -1,0 +1,33 @@
+{
+ "clip": "clip_014001_run01.mp4",
+ "path": "C:\\Ai\\LiveTrial\\livetrial\\runs\\live_20260726_013759\\clip_014001_run01.mp4",
+ "frames": 775,
+ "runs": [
+  {
+   "run": 1,
+   "cc": null,
+   "mode": null,
+   "track": null,
+   "trackRatio": null,
+   "lapCount": 3,
+   "aborted": true,
+   "reason": "video_end",
+   "armedAtMs": 14999,
+   "goAtMs": 18133,
+   "endMs": 25833,
+   "player": null,
+   "ghost": null,
+   "eventCounts": {
+    "go": 1
+   },
+   "events": [
+    [
+     "go",
+     0
+    ]
+   ],
+   "hudTimes": [],
+   "identity": {}
+  }
+ ]
+}

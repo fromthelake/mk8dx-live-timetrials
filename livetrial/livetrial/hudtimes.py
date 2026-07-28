@@ -192,7 +192,8 @@ def _delta_digit(gray, col: dict, dx: float, dy: float):
 
 
 def decode_glyph(gray, g: dict, col: dict, dx: float, dy: float,
-                 segs: dict | None = None, digits: dict | None = None):
+                 segs: dict | None = None, digits: dict | None = None,
+                 norm: tuple | None = None):
     """Decode one 7-segment glyph against a calibrated grid.
 
     Returns (digit, mismatch, confidence). Takes the lean per column and the
@@ -214,8 +215,14 @@ def decode_glyph(gray, g: dict, col: dict, dx: float, dy: float,
     afrac = float(g.get("areaFrac", 0.55))    # ...and how much of the bar must be
     x0, tilt = col["x"], col.get("tilt", C.SHEAR)
     on, conf = set(), 0.0
-    lo, hi = np.percentile(gray, 10), np.percentile(gray, 90)
-    span = max(20.0, hi - lo)
+    # `norm` is the crop's (lo, span). Computing it here costs two percentile
+    # passes over the whole crop PER GLYPH — with two columns and a 3x3 nudge
+    # that was 18 passes a frame, and the single biggest cost in the reader.
+    if norm is None:
+        lo, hi = np.percentile(gray, 10), np.percentile(gray, 90)
+        span = max(20.0, hi - lo)
+    else:
+        lo, span = norm
     for name, (bcx, bcy, orient) in segs.items():
         odx, ody = offs.get(name, (0, 0))
         cy = gy0 + bcy * sy + dy + ody

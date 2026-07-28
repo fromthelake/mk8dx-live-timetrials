@@ -16,7 +16,7 @@ from pathlib import Path
 
 import cv2
 
-from . import hudtimes
+from . import hudcounters, hudtimes
 from .templates import Template, TemplateDb
 
 T = "hud_template."
@@ -40,6 +40,11 @@ PAUSE_HOLD_MS = 1500
 # read_clock costs ~9.4 ms of a 33 ms frame budget, so ~8/s is both plenty and
 # affordable.
 CLOCK_SAMPLE_MS = 120
+# How many CONSECUTIVE legible reads of the next lap number it takes to accept
+# the crossing. The counter flashes the new digit in, so the illegible frames
+# between are the flash and do not reset the count; seeing the CURRENT lap
+# again does, because that is evidence we have not crossed.
+LAP_STABLE_READS = 3
 
 # A run that has lost the HUD and shows NO menu evidence is kept alive (a dark
 # track section must never end a live race). This is the stop-loss for the case
@@ -592,7 +597,13 @@ class Analyzer:
         # definition of "the race is on screen". Everything below keys off them,
         # so they run before any state decision. (Values are only turned INTO
         # events further down, in the original order.)
-        val, _ = m.read_coins(frame)
+        # Coins from the calibrated grid, both digits. The template reader is
+        # the fallback, so an uncalibrated or occluded counter still keeps the
+        # run alive — `val` is part of the definition of "the HUD is on screen",
+        # and a stricter reader silently failing here would abort races.
+        val = hudcounters.read_coins(frame, is_rgb=True)
+        if val is None:
+            val, _ = m.read_coins(frame)
         fam = LAP7 if r["lapCount"] == 7 else LAP3
         c_cur = m.corr(frame, fam[r["lap"] - 1], search=2)
         c_next = m.corr(frame, fam[r["lap"]], search=2) if r["lap"] < r["lapCount"] else -1.0
@@ -783,12 +794,30 @@ class Analyzer:
         # 6. This is an EXTRA condition, never a replacement, so it can only
         # remove a fire: corpus 38/40 with 2 spurious -> 40/40 with none, at
         # every threshold from 0.55 to 0.80 (_lap_counter_check.py).
-        # A VETO, not a requirement: an illegible counter (too little ON/OFF
-        # contrast — a dark section, an occlusion) has no opinion and must not
-        # cost a lap. Only a reading that positively says "the new stroke is
-        # dark" blocks the advance. The Baby Park false fire measures 0.515,
-        # so the veto still catches it.
-        if r["lap"] < r["lapCount"]:
+        # PREFERRED: read the digit. A segment reader cannot make the subset
+        # mistake at all — you ask whether the bottom-left stroke is lit, and a
+        # "5" that is a subset of "6" is simply a different digit.
+        #
+        # The counter FLASHES the new number in after a crossing: absent on
+        # some frames, present on others, on 3-lap and 7-lap tracks alike. So
+        # wait for the value to be STABLE rather than count frames — a frame
+        # counter cannot tell a flashing new digit from a settled one, and the
+        # illegible frames in between are the flash, not evidence against.
+        # Seeing the CURRENT lap again resets the count: that is positive
+        # evidence we have not crossed yet.
+        seen_lap = hudcounters.read_lap(frame, is_rgb=True)
+        if r["lap"] < r["lapCount"] and seen_lap is not None:
+            if seen_lap == r["lap"] + 1:
+                if self._debounced("lap", seen_lap, LAP_STABLE_READS, ms):
+                    r["lap"] = seen_lap
+                    r["events"].append({"t": rel, "type": "lap", "lap": r["lap"]})
+            elif seen_lap == r["lap"]:
+                self.stable.pop("lap", None)
+        elif seen_lap is None and r["lap"] < r["lapCount"]:
+            # FALLBACK for a counter the grid cannot read (never calibrated, or
+            # occluded): the correlation stack with the subset veto. Kept
+            # because losing a lap is worse than a late one, and measured at
+            # 40/40 crossings on the corpus in its own right.
             adv = m.lap_advanced(frame, r["lapCount"], r["lap"])
             vetoed = adv is not None and adv < m.LAP_ADV_MIN
             if c_next >= 0.66 and not vetoed \

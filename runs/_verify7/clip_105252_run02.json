@@ -1,0 +1,200 @@
+{
+ "clip": "clip_105252_run02.mp4",
+ "path": "C:\\Ai\\LiveTrial\\livetrial\\runs\\live_20260727_102233\\clip_105252_run02.mp4",
+ "frames": 5241,
+ "runs": [
+  {
+   "run": 1,
+   "cc": "150",
+   "mode": "ghost",
+   "track": "track.3ds_rosalinas_ice_world",
+   "trackRatio": 0.941,
+   "lapCount": 3,
+   "aborted": false,
+   "reason": null,
+   "armedAtMs": 15000,
+   "goAtMs": 18033,
+   "endMs": 167466,
+   "player": {
+    "totalMs": 149958,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     58571,
+     46220,
+     45167
+    ]
+   },
+   "ghost": {
+    "totalMs": 130993,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     44799,
+     43564,
+     42630
+    ]
+   },
+   "eventCounts": {
+    "go": 1,
+    "coin": 12,
+    "mushroom_use_3to2": 1,
+    "mushrooms": 2,
+    "lap": 2,
+    "lapTime": 2,
+    "delta": 2,
+    "mushroom_use_2to1": 1,
+    "mushroom_use_1to0_ring_exit": 1,
+    "banner_lost": 1,
+    "finish": 1
+   },
+   "events": [
+    [
+     "go",
+     0
+    ],
+    [
+     "coin",
+     13533
+    ],
+    [
+     "coin",
+     14067
+    ],
+    [
+     "coin",
+     17100
+    ],
+    [
+     "coin",
+     17500
+    ],
+    [
+     "coin",
+     26000
+    ],
+    [
+     "coin",
+     27133
+    ],
+    [
+     "coin",
+     28433
+    ],
+    [
+     "coin",
+     29433
+    ],
+    [
+     "mushroom_use_3to2",
+     49033
+    ],
+    [
+     "mushrooms",
+     49267
+    ],
+    [
+     "coin",
+     51567
+    ],
+    [
+     "lap",
+     56900
+    ],
+    [
+     "lapTime",
+     61367
+    ],
+    [
+     "delta",
+     61367
+    ],
+    [
+     "coin",
+     77967
+    ],
+    [
+     "coin",
+     79300
+    ],
+    [
+     "mushroom_use_2to1",
+     99367
+    ],
+    [
+     "mushrooms",
+     99500
+    ],
+    [
+     "lap",
+     102467
+    ],
+    [
+     "lapTime",
+     106767
+    ],
+    [
+     "delta",
+     106767
+    ],
+    [
+     "coin",
+     134400
+    ],
+    [
+     "mushroom_use_1to0_ring_exit",
+     143767
+    ],
+    [
+     "banner_lost",
+     146733
+    ],
+    [
+     "finish",
+     149433
+    ]
+   ],
+   "hudTimes": [
+    {
+     "type": "lapTime",
+     "lap": 1,
+     "text": "0:58.571",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 1,
+     "text": "+0:13.772",
+     "ms": 13772
+    },
+    {
+     "type": "lapTime",
+     "lap": 2,
+     "text": "0:46.220",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 2,
+     "text": "+0:16.428",
+     "ms": 16428
+    }
+   ],
+   "identity": {
+    "player": {
+     "character": "character.isabelle",
+     "kart": "body.p_wing",
+     "wheel": "tire.crimson_slim",
+     "glider": "glider_variant.super_glider.015_isabelle",
+     "flag": "country.nl",
+     "name": "Isabelle"
+    },
+    "ghost": {
+     "character": "character.rosalina",
+     "kart": "body_variant.sport_bike.001_orange",
+     "wheel": "tire.slim",
+     "glider": "glider_variant.super_glider.032_rosalina",
+     "name": "Nin\u2605Pavel"
+    }
+   }
+  }
+ ]
+}
