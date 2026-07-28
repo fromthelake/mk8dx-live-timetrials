@@ -47,7 +47,6 @@ records catalog from database.json) · `/api/archive?key=` · `/api/pin?key=` ·
 `/api/category?key=&value=nsc|sc` · `/api/storage` · `/api/storage/cleanup` ·
 `/api/settings` · `/api/export.csv` · `/api/export.json` (rival share file) ·
 `/api/export/package?key=` (zip: run.json + submission + end-screen still +
-VERIFICATION.txt) · `/api/export/vertical?file=` (9:16 clip via ffmpeg) ·
 `/assets/<path>` (Clean Assets images) · `/runs/<path>` (evidence crops and
 end-screen stills) · `/api/preview.jpg` · `/api/stream.mjpg` (~15fps MJPEG).
 

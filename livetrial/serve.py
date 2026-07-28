@@ -305,32 +305,6 @@ class RunStore:
                            "wheel": r["wheel"], "glider": r["glider"]}
         return {"format": "livetrial.rivals.v1", "runs": len(rows), "best": list(best.values())}
 
-    def vertical(self, rel: str) -> dict:
-        """Re-frame a clip to 9:16 for Shorts/Reels/TikTok: centre-crop to the
-        action, with the result card legible. ffmpeg does the work; the source
-        clip is never touched."""
-        import subprocess
-        if not rel:
-            return {"ok": False, "error": "file required"}
-        src = (self.runs_dir / rel).resolve()
-        if self.runs_dir.resolve() not in src.parents or not src.is_file():
-            return {"ok": False, "error": "not found"}
-        dst = src.with_name(src.stem + "_vertical.mp4")
-        if dst.exists():
-            return {"ok": True, "file": f"{src.parent.name}/{dst.name}", "cached": True}
-        # scale to fill 1080 wide, crop 1080x1920 around the centre
-        vf = ("scale=1080:-2,crop=1080:'min(1920,ih)':0:'(ih-min(1920,ih))/2',"
-              "pad=1080:1920:0:'(1920-ih)/2':black")
-        try:
-            subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
-                            "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-                            "-threads", "2", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-                            str(dst)], check=True, timeout=900)
-        except Exception as e:
-            return {"ok": False, "error": str(e)[:200]}
-        return {"ok": True, "file": f"{src.parent.name}/{dst.name}",
-                "bytes": dst.stat().st_size}
-
     def package(self, key: str) -> dict:
         """One zip per run: clip + end-screen still + the submission JSON +
         what was verified. Leaderboards ask for proof, and a folder of loose
@@ -593,11 +567,6 @@ def make_handler(store: RunStore):
                     self._send(404, b"no such reference", "text/plain")
             elif path == "/api/deltagrid/segments":
                 self._send(200, json.dumps(_delta_segments()).encode(), "application/json")
-            elif path == "/api/export/vertical":
-                from urllib.parse import parse_qs, urlparse
-                q = parse_qs(urlparse(self.path).query)
-                out = store.vertical(( q.get("file") or [""])[0])
-                self._send(200 if out.get("ok") else 400, json.dumps(out).encode(), "application/json")
             elif path == "/api/export/package":
                 from urllib.parse import parse_qs, urlparse
                 q = parse_qs(urlparse(self.path).query)

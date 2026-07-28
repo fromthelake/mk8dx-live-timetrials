@@ -586,7 +586,7 @@ const STR = {
     thisRun: "deze run", yourBest: "jouw beste", lost: "verlies", track: "Baan",
     gHasTime: "Banen met tijd", gStaff: "Nintendo-ghost verslagen", gNearWr: "Binnen 3s van WR",
     exportCsv: "CSV", exportJson: "Deel-export", importRival: "Rivaal laden", rival: "Rivaal",
-    pkg: "Bewijspakket", vertical: "Verticale clip (9:16)", overlay: "OBS-overlay",
+    pkg: "Bewijspakket", overlay: "OBS-overlay",
     recap: "Sessie-overzicht", wrCombo: "WR-combo", wrVideo: "video",
     runs: "Runs", tracks: "Banen", cups: "Bekers", storage: "Opslag",
     onlyFinished: "alleen gefinisht", showArchived: "toon gearchiveerd",
@@ -696,7 +696,7 @@ const STR = {
     thisRun: "this run", yourBest: "your best", lost: "lost", track: "Track",
     gHasTime: "Courses with a time", gStaff: "Staff ghost beaten", gNearWr: "Within 3s of WR",
     exportCsv: "CSV", exportJson: "Share export", importRival: "Load rival", rival: "Rival",
-    pkg: "Proof package", vertical: "Vertical clip (9:16)", overlay: "OBS overlay",
+    pkg: "Proof package", overlay: "OBS overlay",
     recap: "Session recap", wrCombo: "WR combo", wrVideo: "video",
     runs: "Runs", tracks: "Tracks", cups: "Cups", storage: "Storage",
     onlyFinished: "finished only", showArchived: "show archived",
@@ -1022,17 +1022,6 @@ document.getElementById("detail").addEventListener("click", async ev => {
     try { await fetch(`api/category?key=${encodeURIComponent(cb.dataset.cat)}&value=${cb.dataset.catval}`); }
     catch (e) {}
     FORCE_RENDER = true; load(); return;
-  }
-  const vb = ev.target.closest("[data-vert]");
-  if (vb) {
-    ev.stopPropagation();
-    const old = vb.textContent; vb.textContent = "…";
-    try {
-      const r = await (await fetch("api/export/vertical?file=" + encodeURIComponent(vb.dataset.vert))).json();
-      vb.textContent = r.ok ? "✓ " + r.file.split("/").pop() : "✗";
-      if (r.ok) window.open("runs/" + r.file, "_blank");
-    } catch (e) { vb.textContent = "✗"; }
-    setTimeout(() => { vb.textContent = old; }, 4000);
   }
 });
 document.getElementById("runlist").addEventListener("click", ev => {
@@ -1636,7 +1625,6 @@ function detailHtml(r) {
     <div class="segs">${["nsc", "sc"].map(c => `<button class="${catOf(r) === c ? "on" : ""}"
       data-cat="${esc(runKey(r))}" data-catval="${c}">${T(c)}</button>`).join("")}</div>
     <div class="actions" style="margin-top:8px">
-      ${r.clipFile ? `<button class="cliplink" data-vert="${esc(r.clipFile)}">📱 ${T("vertical")}</button>` : ""}
       <a class="cliplink" href="api/export/package?key=${encodeURIComponent(runKey(r))}">📦 ${T("pkg")}</a>
     </div></div>
   ${lapTablePanel(r, coinIcon, mushIcon)}
