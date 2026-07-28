@@ -88,6 +88,10 @@ class Analyzer:
         # pause hysteresis: wall-ms until which the run is still treated as
         # paused after the last confident pause-hint frame (see _racing_frame).
         self.pause_hold_until = None
+        # wall-ms the current pause began, so resuming can report its length.
+        # A pause is invisible in the game clock but not in the recording, and
+        # a 6-minute hole in the ticker with no explanation reads as a fault.
+        self.pause_started_at = None
         # ARMED: first frame with no countdown digit (GO-signal fallback)
         self.armed_nocd_since = None
         # last late-finish escape-hatch probe (rate limit, see _racing_frame)
@@ -428,6 +432,8 @@ class Analyzer:
         self.hud_lost_since = None
         self.ring_lost_since = None
         self.pause_hold_until = None
+        # a run that ended while paused must not leak a "resumed" into the next
+        self.pause_started_at = None
 
     def _armed_frame(self, frame, fno, ms):
         m = self.tdb
@@ -538,10 +544,17 @@ class Analyzer:
         # (You can't pause on the result screen, so no real finish is masked.)
         paused = False
         if hud_alive:
+            if self.pause_started_at is not None:
+                r["events"].append({"t": rel, "type": "resume",
+                                    "heldMs": ms - self.pause_started_at})
+                self.pause_started_at = None
             self.pause_hold_until = None
         else:
             if self._pause_score(frame) >= 0.8:
                 self.hud_lost_since = None
+                if self.pause_started_at is None:
+                    self.pause_started_at = ms
+                    r["events"].append({"t": rel, "type": "pause"})
                 self.pause_hold_until = ms + PAUSE_HOLD_MS
                 return
             paused = self.pause_hold_until is not None and ms <= self.pause_hold_until

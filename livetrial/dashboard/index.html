@@ -494,6 +494,11 @@
   .tk-count  { border-left-color: var(--state-armed) !important; }
   .tk-lap    { border-left-color: var(--player) !important; }
   .tk-coin   { border-left-color: var(--gold) !important; }
+  /* "now on lap N" is a position, not a result — it must not compete with the
+     lap REPORT directly above it, which is the row carrying the times */
+  .tk-lapnow { border-left-color: var(--grid) !important; opacity: .62; }
+  .tk-lapnow .msg { font-size: 92%; }
+  .tk-pause  { border-left-color: var(--state-armed) !important; }
   .tk-mush   { border-left-color: var(--ghost) !important; }
   .tk-finish { border-left-color: var(--state-reading) !important; }
   .tk-win    { border-left-color: var(--good-text) !important; }
@@ -624,7 +629,7 @@ const STR = {
           mushroom_use_2to1: "2e paddenstoel", mushroom_use_1to0_ring_exit: "Laatste paddenstoel",
           banner_won: "Ghost verslagen 🏅", banner_lost: "Verloren van ghost", banner_new_record: "NIEUW RECORD 🏆",
           deltaAhead: "voor op de ghost", deltaBehind: "achter op de ghost",
-          lapTime: "Rondetijd" },
+          lapTime: "Rondetijd", pause: "⏸️ Gepauzeerd", resume: "▶️ Hervat" },
     recapWin: (c, m, d) => `Je pakte ${c} munten, gebruikte ${m} paddenstoel${m === 1 ? "" : "en"} en was ${d} sneller dan je ghost. 🎉`,
     recapLose: (c, m, d) => `Je pakte ${c} munten, gebruikte ${m} paddenstoel${m === 1 ? "" : "en"} en kwam ${d} tekort op je ghost.`,
     recapSolo: (c, m) => `Je pakte ${c} munten en gebruikte ${m} paddenstoel${m === 1 ? "" : "en"}.`,
@@ -649,10 +654,19 @@ const STR = {
     // live-ticker phrasing: each returns the row's inner HTML (bold key value +
     // dim surrounds already placed) so word order localizes cleanly per language.
     // Values (n, total, name, cc…) are pre-escaped by tickerRow.
+    dec: ",",
     tk: {
       go: () => `<b class="win">GO!</b> <span class="dim">race gestart</span>`,
       countdown: () => `Aftellen <span class="dim">— race begint</span>`,
       lap: n => `Ronde <b>${n}</b>`,
+      lapNow: n => `<span class="dim">nu op ronde</span> <b>${n}</b>`,
+      lapReport: (n, t, gap) =>
+        `Ronde <b>${n}</b> <span class="dim">·</span> <b>${t}</b>`
+        + (gap ? ` <span class="dim">·</span> ${gap}` : ""),
+      lapDelta: (n, gap) => `Na ronde <b>${n}</b> <span class="dim">·</span> ${gap}`,
+      paused: () => `<b>Gepauzeerd</b> <span class="dim">— de raceklok staat stil</span>`,
+      resumed: h => `Hervat <span class="dim">na</span> <b>${h}</b>`,
+      ahead: "VOOR", behind: "ACHTER", sec: " s",
       coins: (a, b) => `Munten ${a} <span class="arw">→</span> <b class="g">${b}</b>`,
       mush: n => `Paddenstoel gebruikt <span class="dim">·</span> <b>${n}</b> over`,
       lastMush: () => `<b>Laatste</b> paddenstoel <span class="dim">(ring-uitgang)</span>`,
@@ -725,7 +739,7 @@ const STR = {
           mushroom_use_2to1: "2nd mushroom", mushroom_use_1to0_ring_exit: "Last mushroom",
           banner_won: "Ghost beaten 🏅", banner_lost: "Lost to ghost", banner_new_record: "NEW RECORD 🏆",
           deltaAhead: "ahead of the ghost", deltaBehind: "behind the ghost",
-          lapTime: "Lap time" },
+          lapTime: "Lap time", pause: "⏸️ Paused", resume: "▶️ Resumed" },
     recapWin: (c, m, d) => `You grabbed ${c} coins, used ${m} mushroom${m === 1 ? "" : "s"} and beat your ghost by ${d}. 🎉`,
     recapLose: (c, m, d) => `You grabbed ${c} coins, used ${m} mushroom${m === 1 ? "" : "s"} and finished ${d} behind your ghost.`,
     recapSolo: (c, m) => `You grabbed ${c} coins and used ${m} mushroom${m === 1 ? "" : "s"}.`,
@@ -748,10 +762,19 @@ const STR = {
     identical: "player and ghost run identical setups", vsWr: "vs WR", bestPossible: "theoretical best",
     nameRead: "name strip", statsLegendCap: "5.75 cap",
     // live-ticker phrasing (see nl.tk); returns row inner HTML, values pre-escaped.
+    dec: ".",
     tk: {
       go: () => `<b class="win">GO!</b> <span class="dim">race started</span>`,
       countdown: () => `Countdown <span class="dim">— race starting</span>`,
       lap: n => `Lap <b>${n}</b>`,
+      lapNow: n => `<span class="dim">now on lap</span> <b>${n}</b>`,
+      lapReport: (n, t, gap) =>
+        `Lap <b>${n}</b> <span class="dim">·</span> <b>${t}</b>`
+        + (gap ? ` <span class="dim">·</span> ${gap}` : ""),
+      lapDelta: (n, gap) => `After lap <b>${n}</b> <span class="dim">·</span> ${gap}`,
+      paused: () => `<b>Paused</b> <span class="dim">— the race clock is stopped</span>`,
+      resumed: h => `Resumed <span class="dim">after</span> <b>${h}</b>`,
+      ahead: "AHEAD", behind: "BEHIND", sec: "s",
       coins: (a, b) => `Coins ${a} <span class="arw">→</span> <b class="g">${b}</b>`,
       mush: n => `Mushroom used <span class="dim">·</span> <b>${n}</b> left`,
       lastMush: () => `<b>Last</b> mushroom used <span class="dim">(ring exit)</span>`,
@@ -1812,6 +1835,8 @@ function eventsPanel(r) {
     // before that landed, so the side/lap wording still has to stand alone.
     if (e.type === "lapTime")
       return `${evd.lap} ${e.lap} — ${evd.lapTime} ${e.text || ""}`.trim();
+    if (e.type === "resume")
+      return `${evd.resume} (${Math.round((e.heldMs || 0) / 1000)}s)`;
     if (e.type === "delta")
       return `${evd.lap} ${e.lap} — ${e.text ? e.text + " " : ""}`
            + `${e.side === "ahead" ? evd.deltaAhead : evd.deltaBehind}`;
@@ -1999,6 +2024,25 @@ function phaseClass(s) {
 // text = the prettified message with ONE bold/coloured key value. Output is a pure
 // function of (msg, META, live ctx) so identical state yields identical HTML and
 // the setHTML dirty-check keeps the feed from thrashing on every poll.
+// The gap against the ghost, coloured by side. Solo runs have no delta at all
+// — that is the game showing none, not a failed read, so it renders as nothing.
+const gapHtml = d => {
+  if (d.deltaMs == null && !d.delta) return "";
+  const ms = Math.abs(d.deltaMs != null ? d.deltaMs : 0);
+  const L = STR[LANG].tk;
+  // past a minute the unit is the colon, not "s" — "1:01 s" reads as nonsense
+  const s = ms >= 60000
+    ? `${Math.floor(ms / 60000)}:${String(Math.floor(ms % 60000 / 1000)).padStart(2, "0")}`
+    : (ms / 1000).toFixed(3).replace(".", STR[LANG].dec || ".") + L.sec;
+  return d.side === "ahead"
+    ? `<b class="win">${s} ${L.ahead}</b>`
+    : `<b class="bad">${s} ${L.behind}</b>`;
+};
+// A pause is reported in wall time: the game clock deliberately does not move.
+const fmtHold = ms => {
+  const s = Math.round((ms || 0) / 1000);
+  return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s}s`;
+};
 const tickerRow = i => {
   const m = i.msg || "";
   const it = (META && META.items) || {};
@@ -2006,6 +2050,28 @@ const tickerRow = i => {
   const ctxTrack = ((DATA.liveState || {}).ctx || {}).track;
   const img = (url, alt) => `<img src="${url}" alt="${alt || ""}">`;
   let x;
+  // STRUCTURED first. Everything below this block reverse-engineers the
+  // server's English prose with regexes, and that cost us the numbers we had
+  // already decoded: /^Lap (\d+)/ matched "Lap 2" (now on lap 2), "Lap 1 —
+  // 0:28.238" and "Lap 1 — -0:00.722 AHEAD", rendered all three as "Lap N",
+  // and so showed three identical rows in an order that read as 3, 2, 2.
+  // Items carrying `kind` skip the guessing entirely; the prose path stays
+  // for older payloads and for the events that need no structure.
+  if (i.kind) {
+    const d = i.data || {};
+    if (i.kind === "lapNow")
+      return { cls: "tk-lapnow", icon: "▸", text: L.lapNow(esc(String(d.lap))) };
+    if (i.kind === "lapReport")
+      return { cls: "tk-lap", icon: "🏁",
+               text: L.lapReport(esc(String(d.lap)), esc(d.time || "?"), gapHtml(d)) };
+    if (i.kind === "lapDelta")
+      return { cls: "tk-lap", icon: img(BOO, "ghost"),
+               text: L.lapDelta(esc(String(d.lap)), gapHtml(d)) };
+    if (i.kind === "pause")
+      return { cls: "tk-pause", icon: "⏸️", text: L.paused() };
+    if (i.kind === "resume")
+      return { cls: "tk-pause", icon: "▶️", text: L.resumed(fmtHold(d.heldMs)) };
+  }
   if (/^GO!/.test(m))
     return { cls: "tk-go", icon: "🚦", text: L.go() };
   if (/^Countdown/.test(m))
@@ -2154,7 +2220,10 @@ function updateLive() {
     || `<span class="badge">${T("noContext")}</span>`);
   setHTML(document.getElementById("lv-ticker"), (s.ticker || [])
     .map(i => { const r = tickerRow(i);
-      return `<div class="tk ${r.cls}"><span class="tt">${fmtT(i.t).replace(/\.\d+$/, "")}</span><span class="em">${r.icon}</span><span class="msg">${r.text}</span></div>`; })
+      // the race clock when the server stamped one, else session elapsed —
+      // "12:40" for a race 28 seconds old was nobody's idea of a timestamp
+      const tt = i.race ? esc(i.race.replace(/\.\d+$/, "")) : fmtT(i.t).replace(/\.\d+$/, "");
+      return `<div class="tk ${r.cls}"><span class="tt">${tt}</span><span class="em">${r.icon}</span><span class="msg">${r.text}</span></div>`; })
     .join("") || `<div class="tickempty">
       <div class="step"><span class="n">1</span>🗺️ ${T("stepPick")}</div>
       <div class="step"><span class="n">2</span>🚦 ${T("stepStart")}</div>

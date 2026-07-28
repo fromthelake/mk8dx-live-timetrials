@@ -38,13 +38,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from collections import deque
 
+from livetrial import hudtimes
 from livetrial.clock import read_clock
 from livetrial.report import write_reports
 from livetrial.runner import RunProcessor
 from serve import RunStore, start_background
 
 
+def _ms_clock(ms: int) -> str:
+    return f"{ms // 60000}:{ms % 60000 // 1000:02d}.{ms % 1000:03d}"
+
+
 def _describe(e: dict) -> str:
+    """English prose for one event — the log line, and the fallback the client
+    parses when an item carries no `kind` (older payloads). New rendering
+    should key off _row()'s kind/data instead: three different events used to
+    start with "Lap N", the client matched them all with /^Lap (\\d+)/, and the
+    times and gaps we had already decoded were thrown away before display."""
     t = e["type"]
     if t == "go":
         return "GO! — run started"
@@ -59,17 +69,15 @@ def _describe(e: dict) -> str:
     if t.startswith("mushroom_use"):
         return None  # the count event right after it tells the story
     if t == "lapTime":
-        # hudtimes.py reads the frozen lap clock, so the ticker can show the
-        # time itself. Falling through to the raw type printed the bare word
-        # "lapTime" next to the delta line.
         return f"Lap {e.get('lap', '?')} — {e.get('text', '?')}"
     if t == "delta":
-        # The magnitude used to be unavailable here (indicator templates only,
-        # no digits) and this printed a side with no number. hudtimes.py now
-        # decodes it; e["text"] is missing only on pre-hudtimes runs.
         side = "AHEAD of" if e.get("side") == "ahead" else "BEHIND"
         gap = f"{e['text']} " if e.get("text") else ""
         return f"Lap {e.get('lap', '?')} — {gap}{side} the ghost"
+    if t == "pause":
+        return "Paused"
+    if t == "resume":
+        return f"Resumed after {e.get('heldMs', 0) / 1000:.0f}s"
     if t == "finish":
         return "FINISH — result screen"
     if t == "banner_won":
@@ -79,6 +87,30 @@ def _describe(e: dict) -> str:
     if t == "banner_new_record":
         return "NEW RECORD"
     return t
+
+
+def _row(e: dict, mate: dict | None = None) -> tuple[str, dict] | None:
+    """(kind, data) for one event — what the client switches on. `mate` is the
+    delta belonging to a lapTime, merged into ONE row: "lap N took X and put
+    you Y ahead" is one fact, and splitting it produced two rows that looked
+    identical to the "you are now on lap N" row above them."""
+    t = e["type"]
+    if t == "lap":
+        return "lapNow", {"lap": e.get("lap")}
+    if t == "lapTime":
+        d = {"lap": e.get("lap"), "time": e.get("text")}
+        if mate:
+            d.update(deltaMs=mate.get("ms"), delta=mate.get("text"),
+                     side=mate.get("side"))
+        return "lapReport", d
+    if t == "delta":       # a gap with no lap time of its own
+        return "lapDelta", {"lap": e.get("lap"), "delta": e.get("text"),
+                            "deltaMs": e.get("ms"), "side": e.get("side")}
+    if t == "pause":
+        return "pause", {}
+    if t == "resume":
+        return "resume", {"heldMs": e.get("heldMs")}
+    return None            # everything else keeps the prose path
 
 
 class Narrator:
@@ -91,11 +123,27 @@ class Narrator:
         self._announced = {}   # survives cup-screen context resets: a value
         self._ev_seen = {}     # re-detected after a reset is NOT news
         self._reading_for = None  # run we've already announced "reading result" for
+        self._race = None         # last read of the in-race clock, for stamping
+        self._lap_sum = 0         # cumulative HUD lap time, exact race clock
+        self._lap_run = None      # which run that sum belongs to
 
-    def note(self, ms: int, msg: str):
-        self.items.appendleft({"t": ms, "msg": msg})
+    def note(self, ms: int, msg: str, kind: str | None = None,
+             data: dict | None = None, race: str | None = None):
+        """`t` is session wall-time. `race` is the game's own clock, which is
+        what a driver recognises: the ticker used to stamp rows with elapsed
+        SESSION time, so a lap read at 12:40 into the session showed "12:40"
+        for a race 28 seconds old. Pauses widen that gap without bound."""
+        it = {"t": ms, "msg": msg}
+        if kind:
+            it["kind"] = kind
+            it["data"] = data or {}
+        if race:
+            it["race"] = race
+        self.items.appendleft(it)
 
-    def step(self, proc: RunProcessor, ms: int):
+    def step(self, proc: RunProcessor, ms: int, clock: str | None = None):
+        if clock:
+            self._race = clock
         st = proc.state
         if st != self._state:
             if st == "ARMED":
@@ -141,11 +189,41 @@ class Narrator:
             self._reading_for = None
         run = proc.an.run
         if run is not None:
+            if self._lap_run != run["run"]:
+                self._lap_run, self._lap_sum = run["run"], 0
             seen = self._ev_seen.get(run["run"], 0)
-            for e in run["events"][seen:]:
+            fresh = run["events"][seen:]
+            skip = set()
+            for i, e in enumerate(fresh):
+                if i in skip:
+                    continue
+                # The engine appends a lapTime and its delta in the SAME frame,
+                # so the partner is in this batch or nowhere (a solo run has no
+                # delta at all — that is the game, not a miss).
+                mate = None
+                if e["type"] == "lapTime":
+                    for j in range(i + 1, len(fresh)):
+                        if fresh[j]["type"] == "delta" and fresh[j].get("lap") == e.get("lap"):
+                            mate, _ = fresh[j], skip.add(j)
+                            break
                 msg = _describe(e)
-                if msg:
-                    self.note(ms, msg)
+                if not msg:
+                    continue
+                if mate:
+                    msg += f" ({_describe(mate)})"
+                # A lap report's race clock is not a sample — it is the sum of
+                # the lap times the HUD showed, which is what the result card
+                # will say. Everything else gets the last clock read.
+                stamp = self._race
+                if e["type"] == "lapTime" and e.get("text"):
+                    from livetrial.results import time_to_ms
+                    v = time_to_ms(e["text"])
+                    if v:
+                        self._lap_sum += v
+                        stamp = _ms_clock(self._lap_sum)
+                kind = _row(e, mate)
+                self.note(ms, msg, kind[0] if kind else None,
+                          kind[1] if kind else None, stamp)
             self._ev_seen[run["run"]] = len(run["events"])
 
     def run_closed(self, run: dict, ms: int):
@@ -583,6 +661,7 @@ def main():
     print(f"capturing '{source_name}' — dashboard: http://127.0.0.1:{args.port}/")
     frames = 0
     clock_txt, clock_ms = None, 0
+    race_txt = None      # clock excluding the frozen lap-report frames
     stream = (video_stream(args.play_video, args.speed, holder) if args.play_video
               else ffmpeg_stream(args.dshow_name, args.dshow_size, args.dshow_fps, holder))
 
@@ -667,12 +746,20 @@ def main():
             frame = normalize(raw)
             proc.feed(frame, ms)
             frames += 1
-            narrator.step(proc, ms)
+            narrator.step(proc, ms, race_txt)
             # live race clock (italic 7-seg at the timer anchor) — display aid
             if proc.state == "RACING" and frames % 5 == 0:
                 got = read_clock(frame)
                 if got:
                     clock_txt, clock_ms = got, ms
+                    # The clock FREEZES for ~3 s on each lap report — that is
+                    # the whole trigger hudtimes reads. Sampling it then made
+                    # the next ticker rows carry a LAP time as their race
+                    # stamp ("now on lap 3" at 0:25.929, mid-race). Ask the
+                    # reader itself rather than re-deriving the test here;
+                    # `frame` is BGR at this point, the engine sees it as RGB.
+                    if not hudtimes.clock_is_lap_time(frame, is_rgb=False):
+                        race_txt = got
             if proc.state != "RACING" or ms - clock_ms > 3000:
                 clock_txt = None
             # clip recording — fully automatic, no buttons needed: every run
