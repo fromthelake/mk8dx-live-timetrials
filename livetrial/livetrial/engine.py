@@ -73,6 +73,25 @@ def fmt_t(ms):
     return f"{int(s // 60)}:{s % 60:06.3f}"
 
 
+def _stamp_race_time(run: dict) -> None:
+    """Give every event a `race` offset: its `t` minus the pause time before it.
+
+    `t` is wall-ms since GO, and the game clock is not — it stops while paused.
+    Anything that lines events up against the RESULT CARD (which is pure race
+    time) mixes the two: after a 6-minute pause every coin and mushroom landed
+    past the end of a 79-second run, so the timeline drew them off the chart
+    and the per-lap attribution put them all in the last lap. Without a pause
+    the two agree, which is why this held for a year of footage.
+
+    `t` is left alone — it is what the recording is indexed by."""
+    paused = 0
+    for e in run.get("events") or []:
+        if e.get("type") == "resume":
+            paused += int(e.get("heldMs") or 0)
+        e["race"] = max(0, int(e.get("t") or 0) - paused)
+    run["pausedMs"] = paused
+
+
 class Analyzer:
     def __init__(self, tdb: TemplateDb, fps: float, out_dir: Path, use_easyocr=True):
         self.tdb = tdb
@@ -924,6 +943,7 @@ class Analyzer:
         # finished run (finishGateMissed keeps the provenance).
         if reason == "result_skipped":
             r["resultScreenLikely"] = True
+        _stamp_race_time(r)
         self.runs.append(r)
         self.run = None
         self.stable.clear()

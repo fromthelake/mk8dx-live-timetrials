@@ -21,7 +21,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from livetrial import storage  # noqa: E402
+from livetrial import engine, storage  # noqa: E402
 
 DASH = HERE / "dashboard"
 DEFAULT_ASSETS = HERE.parent / "MK8DX Clean Assets"
@@ -451,6 +451,12 @@ class RunStore:
         for run in dedup.values():
             run["archived"] = run.get("key") in arch
             run["category"] = cats.get(run.get("key"), "nsc")
+            # Runs written before the engine stamped race time still have only
+            # wall-ms events. Re-derive here with the ENGINE's own function so
+            # an old report and a new one reach the dashboard identically —
+            # a second copy of this rule in the client is how the ticker broke.
+            if any("race" not in e for e in run.get("events") or []):
+                engine._stamp_race_time(run)
             ck = (run.get("sessionDir"), run.get("run"))
             if ck in clips:
                 run["clipFile"] = f"{ck[0]}/{sorted(clips[ck])[-1]}"

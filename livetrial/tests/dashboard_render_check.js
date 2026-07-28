@@ -94,6 +94,42 @@ for (const must of ["stwarn", "setgrid", "data-pin", "bar"]) {
     if (!hit) __fails++;
   }
 }
+/* Pausing shifts every later event by the pause length in wall time, while the
+   lap boundaries come from the result card in race time. A 6-minute pause put
+   every coin past the end of a 79-second run: all of them attributed to the
+   last lap, and drawn off the chart. The engine now stamps e.race; this asserts
+   the views use it. Boundaries here are 28.238 and 54.167 (a real 200cc run). */
+{
+  const paused = {
+    run: 99, lapCount: 3, aborted: false, pausedMs: 353100,
+    results: { player: { totalMs: 78881, lapTimesMs: [28238, 25929, 24714] } },
+    events: [
+      { t: 0, race: 0, type: "go" },
+      { t: 2733, race: 2733, type: "coin", from: 0, to: 1 },
+      { t: 3333, race: 3333, type: "pause" },
+      { t: 356433, race: 3333, type: "resume", heldMs: 353100 },
+      { t: 370800, race: 17700, type: "coin", from: 1, to: 8 },
+      { t: 378266, race: 25166, type: "mushrooms", from: 3, to: 2 },
+      { t: 389433, race: 36333, type: "coin", from: 8, to: 9 },
+      { t: 403966, race: 50866, type: "mushrooms", from: 2, to: 1 },
+      { t: 429552, race: 76452, type: "mushroom_use_1to0_ring_exit" },
+    ],
+  };
+  const c = coinsPerLap(paused);
+  const g = c.gained || c[0] || [];
+  if (g[0] === 8 && g[1] === 1 && !g[2])
+    console.log("  ok   a paused run attributes coins to the lap they were taken in");
+  else { __fails++; console.log("  FAIL paused-run coins per lap: " + JSON.stringify(c)); }
+  const sh = c.shrooms || [];
+  if (sh[0] === 1 && sh[1] === 1 && sh[2] === 1)
+    console.log("  ok   a paused run attributes mushrooms per lap");
+  else { __fails++; console.log("  FAIL paused-run mushrooms per lap: " + JSON.stringify(c)); }
+  const ser = seriesFrom(paused);
+  const over = ser.coins.concat(ser.mush).filter(p => p.t > ser.end + 1);
+  if (over.length) { __fails++; console.log("  FAIL " + over.length + " point(s) fall past the end of the run"); }
+  else console.log("  ok   every timeline point of a paused run lands inside the race");
+}
+
 /* The live ticker is the one view no recorded payload exercises: /api/runs has
    no ticker in it, so everything above passed while three different events all
    rendered as "Lap N" and the times we had decoded never reached the screen.

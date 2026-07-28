@@ -45,6 +45,12 @@ from livetrial.runner import RunProcessor
 from serve import RunStore, start_background
 
 
+# Of a pause, how much to keep at each end of the clip. Long enough that you
+# see the race stop and see it start again; short enough that a two-minute
+# menu does not end up in a shareable clip.
+PAUSE_KEEP_MS = 2500
+
+
 def _ms_clock(ms: int) -> str:
     return f"{ms // 60000}:{ms % 60000 // 1000:02d}.{ms % 1000:03d}"
 
@@ -476,6 +482,24 @@ class Recorder:
             self._writer = threading.Thread(target=writer, daemon=True)
             self._writer.start()
 
+    def write_jpegs(self, jpegs) -> None:
+        """Enqueue JPEG-buffered frames (the pause tail). Same decode/resize as
+        the pre-roll path, and it goes through the same queue, so ordering with
+        the live frames is preserved."""
+        if self._q is None or not self.size:
+            return
+        w, h = self.size
+        for jpg in jpegs:
+            f = cv2.imdecode(np.frombuffer(jpg, np.uint8), cv2.IMREAD_COLOR)
+            if f is None:
+                continue
+            if f.shape[1] != w or f.shape[0] != h:
+                f = cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA)
+            try:
+                self._q.put_nowait(f.tobytes())
+            except queue.Full:
+                return
+
     def write(self, frame: np.ndarray) -> None:
         """Enqueue one frame at the clip's size. Copies to independent bytes
         here (the source buffer is reused by the capture reader) — cheap; the
@@ -676,9 +700,16 @@ def main():
     # rolling pre-roll: last ~15s as JPEG (~15fps) so an auto-clip can start
     # BEFORE its trigger — the track pick and cc badge end up in the clip
     preroll: deque = deque(maxlen=225)
+    # what the media thread needs to know about a pause, published by the
+    # analysis loop: the engine owns the detection, this is only a mirror
+    pause_state: dict = {"since": None}
 
     def media_loop():
         last, full, tick = None, None, 0
+        # the tail kept from a long pause, JPEG so the ring costs ~4 MB and not
+        # the ~90 MB the same 1.5 s of raw 1080p frames would
+        pause_tail: deque = deque(maxlen=15)
+        tail_clip = None
         while not stop_preview.is_set():
             t_next = time.monotonic() + 1 / 30
             raw = holder.get("raw")
@@ -687,6 +718,36 @@ def main():
                     full = crop_active(raw)  # capture's full-res active area
                     last = raw
                 if full is not None:
+                    # A pause is legal and the run continues, but the pause MENU
+                    # sitting there for two minutes is not worth recording. Keep
+                    # the head (you see it stop) and the tail (you see it start
+                    # again) and drop the boring middle. The tail cannot be known
+                    # in advance, so it is buffered and flushed on resume —
+                    # and only into the clip it was buffered for, because a
+                    # RESTART from that same menu ends the run and cuts the clip,
+                    # and those frames belong to neither side of the cut.
+                    since = pause_state.get("since")
+                    holding = (rec.active and since is not None
+                               and now_ms() - since > PAUSE_KEEP_MS)
+                    if holding:
+                        if tail_clip != rec.path:
+                            pause_tail.clear()
+                            tail_clip = rec.path
+                        if tick % 3 == 0:   # ~10fps is plenty for a still menu
+                            ok, jpg = cv2.imencode(".jpg", full,
+                                                   [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+                            if ok:
+                                pause_tail.append(jpg.tobytes())
+                        tick += 1
+                        dt = t_next - time.monotonic()
+                        if dt > 0:
+                            time.sleep(dt)
+                        continue
+                    if pause_tail:
+                        if rec.active and tail_clip == rec.path:
+                            rec.write_jpegs(pause_tail)
+                        pause_tail.clear()
+                        tail_clip = None
                     rec.write(full)  # full-res clip; drops fill dropped frames
                     tick += 1
                     # preview at the full 30fps media clock for a smooth live view;
@@ -746,6 +807,9 @@ def main():
             frame = normalize(raw)
             proc.feed(frame, ms)
             frames += 1
+            # mirror the engine's pause state for the media thread (clip) —
+            # one detector, read in two places, never two detectors
+            pause_state["since"] = getattr(proc.an, "pause_started_at", None)
             narrator.step(proc, ms, race_txt)
             # live race clock (italic 7-seg at the timer anchor) — display aid
             if proc.state == "RACING" and frames % 5 == 0:

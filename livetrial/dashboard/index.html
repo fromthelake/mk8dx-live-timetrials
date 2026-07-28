@@ -917,9 +917,19 @@ const visibleRuns = () => DATA.runs.filter(r =>
   (FILT.showArchived || !r.archived) && (!FILT.finishedOnly || !r.aborted));
 const selectedRun = () => visibleRuns().find(r => runKey(r) === SELKEY) || visibleRuns()[0] || null;
 
+// Events are indexed by wall time since GO. Lap boundaries come from the result
+// card, which is pure RACE time — the game clock stops while paused. The two
+// agree only when nobody paused, and diverge by the whole pause when someone
+// did: after a 6-minute pause every coin landed past the end of a 79-second
+// run, so the timeline drew them off the chart and every one of them was
+// attributed to the last lap. e.race is t with the pause removed
+// (engine._stamp_race_time); runs recorded before that have no pause either,
+// so falling back to t is exact, not a guess.
+const raceT = e => (e.race != null ? e.race : e.t);
+
 function coinsPerLap(r) {
   const n = r.lapCount;
-  const evs = (r.events || []).slice().sort((a, b) => a.t - b.t);
+  const evs = (r.events || []).slice().sort((a, b) => raceT(a) - raceT(b));
   const lapT = lapBoundaries(r).map(l => l.t);  // result-splits first, lap events fallback
   const laps = [0].concat(lapT);
   const gained = Array(n).fill(0), lost = Array(n).fill(0), shrooms = Array(n).fill(0);
@@ -928,10 +938,10 @@ function coinsPerLap(r) {
   let cur = 0, bi = 0;
   for (const e of evs) {
     // passing a lap boundary: the running count is that lap's end count
-    while (bi < lapT.length && e.t >= lapT[bi]) { endCnt[Math.min(bi, n - 1)] = cur; bi++; }
+    while (bi < lapT.length && raceT(e) >= lapT[bi]) { endCnt[Math.min(bi, n - 1)] = cur; bi++; }
     if (e.type === "coin") {
       const d = e.to - e.from;
-      if (d > 0) gained[lapAt(e.t)] += d; else if (d < 0) lost[lapAt(e.t)] += -d;
+      if (d > 0) gained[lapAt(raceT(e))] += d; else if (d < 0) lost[lapAt(raceT(e))] += -d;
       cur = e.to;
     }
     // mushrooms used per lap = the count DECREASE, not the use-trigger
@@ -940,8 +950,8 @@ function coinsPerLap(r) {
     // still steps down — which is why the graph shows the drop while the table
     // used to undercount. The count-state events carry the drop (from-to); the
     // final 1->0 arrives as the ring-exit. Same source as the graph, so they agree.
-    if (e.type === "mushrooms") shrooms[lapAt(e.t)] += Math.max(0, e.from - e.to);
-    else if (e.type === "mushroom_use_1to0_ring_exit") shrooms[lapAt(e.t)] += 1;
+    if (e.type === "mushrooms") shrooms[lapAt(raceT(e))] += Math.max(0, e.from - e.to);
+    else if (e.type === "mushroom_use_1to0_ring_exit") shrooms[lapAt(raceT(e))] += 1;
   }
   while (bi < lapT.length) { endCnt[Math.min(bi, n - 1)] = cur; bi++; }
   endCnt[n - 1] = cur;
@@ -1844,7 +1854,7 @@ function eventsPanel(r) {
   };
   return `<div class="panel"><details class="evd"><summary>${T("eventLog")}</summary>
     <table class="events"><thead><tr><th>${T("time")}</th><th>${T("event")}</th></tr></thead><tbody>
-    ${(r.events || []).map(e => `<tr><td>+${fmtT(e.t)}</td><td>${esc(label(e))}</td></tr>`).join("")}
+    ${(r.events || []).map(e => `<tr><td>+${fmtT(raceT(e))}</td><td>${esc(label(e))}</td></tr>`).join("")}
     </tbody></table></details></div>`;
 }
 
@@ -1862,17 +1872,17 @@ function lapBoundaries(r) {
     for (let i = 0; i < lt.length - 1; i++) { cum += lt[i]; out.push({ t: cum, lap: i + 2 }); }
     return out;
   }
-  return (r.events || []).filter(e => e.type === "lap").map(e => ({ t: e.t, lap: e.lap }));
+  return (r.events || []).filter(e => e.type === "lap").map(e => ({ t: raceT(e), lap: e.lap }));
 }
 
 function seriesFrom(r) {
   const end = ((r.results || {}).player || {}).totalMs ||
-              Math.max(1, ...(r.events || []).map(e => e.t));
+              Math.max(1, ...(r.events || []).map(raceT));
   const coins = [{ t: 0, v: 0 }], mush = [{ t: 0, v: 3 }];
   for (const e of r.events || []) {
-    if (e.type === "coin") coins.push({ t: e.t, v: e.to });
-    if (e.type === "mushrooms") mush.push({ t: e.t, v: e.to });
-    if (e.type === "mushroom_use_1to0_ring_exit") mush.push({ t: e.t, v: 0 });
+    if (e.type === "coin") coins.push({ t: raceT(e), v: e.to });
+    if (e.type === "mushrooms") mush.push({ t: raceT(e), v: e.to });
+    if (e.type === "mushroom_use_1to0_ring_exit") mush.push({ t: raceT(e), v: 0 });
   }
   return { end, coins, mush, lapsAt: lapBoundaries(r) };
 }
@@ -1916,7 +1926,7 @@ function wireTimeline(r) {
   for (const c of coins.slice(1))
     s += `<circle cx="${x(c.t)}" cy="${y(c.v)}" r="3.5" fill="var(--player)" stroke="var(--surface-1)" stroke-width="1.5"/>`;
   for (const e of (r.events || []).filter(e => e.type.startsWith("mushroom_use")))
-    s += `<circle cx="${x(e.t)}" cy="${y(at(mush, e.t))}" r="4.5" fill="var(--ghost)" stroke="var(--surface-1)" stroke-width="2"/>`;
+    s += `<circle cx="${x(raceT(e))}" cy="${y(at(mush, raceT(e)))}" r="4.5" fill="var(--ghost)" stroke="var(--surface-1)" stroke-width="2"/>`;
   s += `<line id="cross" x1="0" y1="${Tm}" x2="0" y2="${H - B}" stroke="var(--ink-muted)" stroke-width="1" style="display:none"/>`;
   svg.innerHTML = s;
 
