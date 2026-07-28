@@ -171,36 +171,43 @@ function decode(m) {
   const lo = srt[Math.floor(srt.length * .10)], hi = srt[Math.floor(srt.length * .90)];
   const span = Math.max(20, hi - lo);
   const sy = (gy1 - gy0) / 95.0, sx = G.glyphW / 65.0;
-  let out = "";
-  for (const col of cols(m.sign)) {
+  // The readers search +/-1 in both axes before giving up; decoding only at
+  // (0,0) here made the tool STRICTER than production and showed '?' on glyphs
+  // that read fine — you would be chasing a placement that is already correct.
+  const glyph = (col, dx, dy) => {
     const on = new Set();
     for (const k in SEGS) {
       const b = segBox(k, col, gy0, gy1, sx, sy);
       const w = Math.max(2, Math.floor(b.w)), h = Math.max(2, Math.floor(b.h));
-      const x1 = Math.floor(b.cx - w / 2), y1 = Math.floor(b.cy - h / 2);
-      // AREA fraction, matching the reader: a real segment is a bright bar, so
-      // most of its area must clear the threshold. A mean lights up on a faint
-      // grey smudge, which is how a 9 read as an 8.
+      const x1 = Math.floor(b.cx + dx - w / 2), y1 = Math.floor(b.cy + dy - h / 2);
       let lit = 0, n = 0;
       for (let y = y1; y < y1 + h; y++) for (let x = x1; x < x1 + w; x++) {
         if (x < 0 || y < 0 || x >= rw || y >= rh) continue;
         if ((gray[y * rw + x] - lo) / span > (G.pixelThresh ?? 0.55)) lit++;
         n++;
       }
-      if (n && lit / n >= (G.areaFrac ?? 0.55)) on.add(k);
+      if (n && lit / n >= (G.areaFrac ?? 0.40)) on.add(k);
     }
     let best = "?", bd = 99, second = 99;
     for (const d in DIGITS) {
-      const pat = DIGITS[d];
       let dist = 0;
-      for (const k in SEGS) {
-        const a = on.has(k), b = pat.includes(k);
-        if (a !== b) dist++;
-      }
+      for (const k in SEGS) if (on.has(k) !== DIGITS[d].includes(k)) dist++;
       if (dist < bd) { best = d; second = bd; bd = dist; } else if (dist < second) second = dist;
     }
-    out += (bd > 1 || second - bd < 1) ? "?" : best;
+    return (bd > 1 || second - bd < 1) ? { d: "?", dist: 9 } : { d: best, dist: bd };
+  };
+  let out = "", bestAll = null;
+  for (const dy of [0, -1, 1]) for (const dx of [0, -1, 1]) {
+    let str = "", tot = 0, okAll = true;
+    for (const col of cols(m.sign)) {
+      const r = glyph(col, dx, dy);
+      if (r.d === "?") { okAll = false; break; }
+      str += r.d; tot += r.dist;
+    }
+    if (okAll && (bestAll === null || tot < bestAll[1])) bestAll = [str, tot];
   }
+  if (bestAll) out = bestAll[0];
+  else out = cols(m.sign).map(c => glyph(c, 0, 0).d).join("");
   return out;
 }
 
