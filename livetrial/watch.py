@@ -292,7 +292,13 @@ def ffmpeg_stream(name: str, size: str, fps: int, holder: dict | None = None):
     # the sweet spot: it absorbs a brief stall without letting latency balloon.
     # Dropped frames are no longer fatal to race detection (arming tolerates a
     # missed countdown digit), so we bias toward low latency.
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error",
+    # `warning`, not `error`: dshow reports "real-time buffer too full, frame
+    # dropped" at warning level, and those are frames the analyzer never gets a
+    # chance to see. At `error` they were invisible — a corpus regression
+    # running in the background halved the delivered rate (60 -> 29.5 fps) and
+    # nothing in the app could tell. stderr MUST be drained now that it can
+    # actually produce output, or ffmpeg blocks writing to a full pipe.
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning",
            "-f", "dshow", "-rtbufsize", "32M", "-thread_queue_size", "256",
            "-video_size", size, "-framerate", str(fps),
            "-i", f"video={name}",
@@ -332,7 +338,27 @@ def ffmpeg_stream(name: str, size: str, fps: int, holder: dict | None = None):
                         pass
             rstop.set()
 
+        def errdrain():
+            """Drain ffmpeg's stderr and count the frames IT dropped.
+
+            Two jobs, and the first is not optional: an undrained stderr pipe
+            fills and blocks the process writing to it. The second is the point
+            — these are frames lost before our queue ever sees them, which is
+            the only kind of loss that was previously unmeasurable.
+            """
+            for raw_line in iter(proc.stderr.readline, b""):
+                line = raw_line.decode("utf-8", "replace")
+                if "too full" in line or "frame dropped" in line:
+                    if holder is not None:
+                        holder["capDropped"] = holder.get("capDropped", 0) + 1
+                elif line.strip():
+                    holder is not None and holder.setdefault("ffmpegLog", []).append(
+                        line.strip()[:160])
+                    if holder is not None and len(holder["ffmpegLog"]) > 20:
+                        holder["ffmpegLog"] = holder["ffmpegLog"][-20:]
+
         threading.Thread(target=reader, daemon=True).start()
+        threading.Thread(target=errdrain, daemon=True).start()
         return proc, q, rstop
 
     # Auto-reconnect: a live capture card can glitch mid-session (USB hiccup,
@@ -358,8 +384,10 @@ def ffmpeg_stream(name: str, size: str, fps: int, holder: dict | None = None):
                 pass
             if stop.is_set():
                 break
-            err = (proc.stderr.read().decode("utf-8", "replace")[-200:]
-                   if proc.stderr else "").strip().replace("\n", " ")
+            # errdrain() has already consumed stderr, so reading it here returns
+            # nothing — which is why every reconnect logged "()" and told us
+            # nothing about WHY the capture died. Use what the drain kept.
+            err = " | ".join((holder or {}).get("ffmpegLog") or [])[-300:]
             fails = 0 if got_any else fails + 1  # reset once a session delivered frames
             if fails > 15:
                 raise RuntimeError(f"ffmpeg capture keeps dying, giving up: {err}")
@@ -949,7 +977,10 @@ def main():
                             # frames the ANALYZER never saw — the only count
                             # here that can make a run wrong
                             "analysisSeen": frames,
-                            "analysisDropped": holder.get("dropped", 0)},
+                            "analysisDropped": holder.get("dropped", 0),
+                            # dropped by ffmpeg BEFORE our queue — invisible
+                            # until stderr was drained and counted
+                            "captureDropped": holder.get("capDropped", 0)},
             })
     except KeyboardInterrupt:
         pass
