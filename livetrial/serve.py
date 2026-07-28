@@ -484,7 +484,18 @@ def make_handler(store: RunStore):
 
         def do_POST(self):
             path = self.path.split("?")[0]
-            if path == "/api/deltagrid":
+            if path == "/api/clockgrid":
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    body = self.rfile.read(n)
+                    json.loads(body)
+                    (DASH.parent / "config" / "clock_grid.json").write_text(
+                        body.decode("utf-8"), encoding="utf-8")
+                    self._send(200, b'{"ok":true}', "application/json")
+                except Exception as e:  # noqa: BLE001
+                    self._send(400, json.dumps({"ok": False, "error": str(e)}).encode(),
+                               "application/json")
+            elif path == "/api/deltagrid":
                 try:
                     n = int(self.headers.get("Content-Length") or 0)
                     body = self.rfile.read(n)
@@ -545,6 +556,11 @@ def make_handler(store: RunStore):
                            "text/html; charset=utf-8")
             elif path == "/api/staffsplits":
                 self._send(200, json.dumps(_staff_splits()).encode(), "application/json")
+            elif path == "/api/clockgrid":
+                gp = DASH.parent / "config" / "clock_grid.json"
+                self._send(200 if gp.is_file() else 404,
+                           gp.read_bytes() if gp.is_file() else b'{"error":"missing"}',
+                           "application/json")
             elif path == "/api/deltagrid":
                 gp = DASH.parent / "config" / "delta_grid.json"
                 self._send(200 if gp.is_file() else 404,

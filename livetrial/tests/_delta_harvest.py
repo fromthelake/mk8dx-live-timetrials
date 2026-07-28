@@ -163,7 +163,19 @@ def main() -> int:
                 sign = "-" if want < 0 else "+"
                 name = f"{'neg' if want < 0 else 'pos'}_{clip.stem}_lap{k+1}.png"
                 cv2.imwrite(str(OUT / name), fr)
+                # the SAME frame is a frozen lap time — the clock reader needs
+                # its own references and this is where they are, free
+                lt = laps_ms[k] if k < len(laps_ms) else None
+                if lt:
+                    cname = f"clock_{clip.stem}_lap{k+1}.png"
+                    cv2.imwrite(str(OUT / cname), fr)
+                    man.append({"file": cname, "clip": clip.name, "lap": k + 1,
+                                "track": track, "target": "clock",
+                                "cc": (run.get("context") or {}).get("cc"),
+                                "sign": "", "expectedMs": lt,
+                                "expectedText": H_ms(lt), "windowFrames": len(w)})
                 man.append({"file": name, "clip": clip.name, "lap": k + 1,
+                            "target": "delta",
                             "track": track, "cc": (run.get("context") or {}).get("cc"),
                             "sign": sign, "expectedMs": want,
                             "expectedText": f"{sign}{abs(want)//60000}:"

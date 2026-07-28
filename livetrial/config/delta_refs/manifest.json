@@ -1,156 +1,242 @@
 [
  {
+  "file": "clock_clip_111132_run01_lap1.png",
+  "clip": "clip_111132_run01.mp4",
+  "lap": 1,
+  "track": "track.sunshine_airport",
+  "target": "clock",
+  "cc": "150",
+  "sign": "",
+  "expectedMs": 48334,
+  "expectedText": "0:48.334",
+  "windowFrames": 36
+ },
+ {
   "file": "pos_clip_111132_run01_lap1.png",
   "clip": "clip_111132_run01.mp4",
   "lap": 1,
+  "target": "delta",
   "track": "track.sunshine_airport",
   "cc": "150",
   "sign": "+",
   "expectedMs": 3279,
   "expectedText": "+0:03.279",
-  "windowFrames": 27
+  "windowFrames": 36
+ },
+ {
+  "file": "clock_clip_111132_run01_lap2.png",
+  "clip": "clip_111132_run01.mp4",
+  "lap": 2,
+  "track": "track.sunshine_airport",
+  "target": "clock",
+  "cc": "150",
+  "sign": "",
+  "expectedMs": 195749,
+  "expectedText": "3:15.749",
+  "windowFrames": 35
  },
  {
   "file": "pos_clip_111132_run01_lap2.png",
   "clip": "clip_111132_run01.mp4",
   "lap": 2,
+  "target": "delta",
   "track": "track.sunshine_airport",
   "cc": "150",
   "sign": "+",
   "expectedMs": 155268,
   "expectedText": "+2:35.268",
-  "windowFrames": 19
+  "windowFrames": 35
+ },
+ {
+  "file": "clock_clip_111943_run02_lap1.png",
+  "clip": "clip_111943_run02.mp4",
+  "lap": 1,
+  "track": "track.mario_kart_stadium",
+  "target": "clock",
+  "cc": "150",
+  "sign": "",
+  "expectedMs": 40479,
+  "expectedText": "0:40.479",
+  "windowFrames": 31
  },
  {
   "file": "neg_clip_111943_run02_lap1.png",
   "clip": "clip_111943_run02.mp4",
   "lap": 1,
+  "target": "delta",
   "track": "track.mario_kart_stadium",
   "cc": "150",
   "sign": "-",
   "expectedMs": -109,
   "expectedText": "-0:00.109",
-  "windowFrames": 30
+  "windowFrames": 31
+ },
+ {
+  "file": "clock_clip_111943_run02_lap2.png",
+  "clip": "clip_111943_run02.mp4",
+  "lap": 2,
+  "track": "track.mario_kart_stadium",
+  "target": "clock",
+  "cc": "150",
+  "sign": "",
+  "expectedMs": 36747,
+  "expectedText": "0:36.747",
+  "windowFrames": 44
  },
  {
   "file": "pos_clip_111943_run02_lap2.png",
   "clip": "clip_111943_run02.mp4",
   "lap": 2,
+  "target": "delta",
   "track": "track.mario_kart_stadium",
   "cc": "150",
   "sign": "+",
   "expectedMs": 271,
   "expectedText": "+0:00.271",
-  "windowFrames": 41
+  "windowFrames": 44
+ },
+ {
+  "file": "clock_clip_125256_run01_lap1.png",
+  "clip": "clip_125256_run01.mp4",
+  "lap": 1,
+  "track": "track.animal_crossing",
+  "target": "clock",
+  "cc": "150",
+  "sign": "",
+  "expectedMs": 45085,
+  "expectedText": "0:45.085",
+  "windowFrames": 19
  },
  {
   "file": "pos_clip_125256_run01_lap1.png",
   "clip": "clip_125256_run01.mp4",
   "lap": 1,
+  "target": "delta",
   "track": "track.animal_crossing",
   "cc": "150",
   "sign": "+",
   "expectedMs": 4319,
   "expectedText": "+0:04.319",
-  "windowFrames": 17
+  "windowFrames": 19
+ },
+ {
+  "file": "clock_clip_125256_run01_lap2.png",
+  "clip": "clip_125256_run01.mp4",
+  "lap": 2,
+  "track": "track.animal_crossing",
+  "target": "clock",
+  "cc": "150",
+  "sign": "",
+  "expectedMs": 40770,
+  "expectedText": "0:40.770",
+  "windowFrames": 28
  },
  {
   "file": "pos_clip_125256_run01_lap2.png",
   "clip": "clip_125256_run01.mp4",
   "lap": 2,
+  "target": "delta",
   "track": "track.animal_crossing",
   "cc": "150",
   "sign": "+",
   "expectedMs": 8493,
   "expectedText": "+0:08.493",
-  "windowFrames": 26
+  "windowFrames": 28
  },
  {
-  "file": "pos_clip_131839_run01_lap1.png",
-  "clip": "clip_131839_run01.mp4",
+  "file": "clock_clip_170429_run02_lap1.png",
+  "clip": "clip_170429_run02.mp4",
   "lap": 1,
-  "track": "track.hyrule_circuit",
+  "track": "track.wii_daisy_circuit",
+  "target": "clock",
   "cc": "150",
-  "sign": "+",
-  "expectedMs": 1359,
-  "expectedText": "+0:01.359",
-  "windowFrames": 20
- },
- {
-  "file": "pos_clip_131839_run01_lap2.png",
-  "clip": "clip_131839_run01.mp4",
-  "lap": 2,
-  "track": "track.hyrule_circuit",
-  "cc": "150",
-  "sign": "+",
-  "expectedMs": 1760,
-  "expectedText": "+0:01.760",
-  "windowFrames": 14
- },
- {
-  "file": "pos_clip_134516_run01_lap1.png",
-  "clip": "clip_134516_run01.mp4",
-  "lap": 1,
-  "track": "track.tour_los_angeles_laps",
-  "cc": "150",
-  "sign": "+",
-  "expectedMs": 1116,
-  "expectedText": "+0:01.116",
-  "windowFrames": 22
- },
- {
-  "file": "pos_clip_134516_run01_lap2.png",
-  "clip": "clip_134516_run01.mp4",
-  "lap": 2,
-  "track": "track.tour_los_angeles_laps",
-  "cc": "150",
-  "sign": "+",
-  "expectedMs": 1744,
-  "expectedText": "+0:01.744",
-  "windowFrames": 22
+  "sign": "",
+  "expectedMs": 42861,
+  "expectedText": "0:42.861",
+  "windowFrames": 36
  },
  {
   "file": "neg_clip_170429_run02_lap1.png",
   "clip": "clip_170429_run02.mp4",
   "lap": 1,
+  "target": "delta",
   "track": "track.wii_daisy_circuit",
   "cc": "150",
   "sign": "-",
   "expectedMs": -1947,
   "expectedText": "-0:01.947",
-  "windowFrames": 26
+  "windowFrames": 36
+ },
+ {
+  "file": "clock_clip_170429_run02_lap2.png",
+  "clip": "clip_170429_run02.mp4",
+  "lap": 2,
+  "track": "track.wii_daisy_circuit",
+  "target": "clock",
+  "cc": "150",
+  "sign": "",
+  "expectedMs": 39940,
+  "expectedText": "0:39.940",
+  "windowFrames": 32
  },
  {
   "file": "neg_clip_170429_run02_lap2.png",
   "clip": "clip_170429_run02.mp4",
   "lap": 2,
+  "target": "delta",
   "track": "track.wii_daisy_circuit",
   "cc": "150",
   "sign": "-",
   "expectedMs": -3123,
   "expectedText": "-0:03.123",
-  "windowFrames": 19
+  "windowFrames": 32
+ },
+ {
+  "file": "clock_clip_102507_run01_lap1.png",
+  "clip": "clip_102507_run01.mp4",
+  "lap": 1,
+  "track": "track.mario_kart_stadium",
+  "target": "clock",
+  "cc": "200",
+  "sign": "",
+  "expectedMs": 28605,
+  "expectedText": "0:28.605",
+  "windowFrames": 37
  },
  {
   "file": "neg_clip_102507_run01_lap1.png",
   "clip": "clip_102507_run01.mp4",
   "lap": 1,
+  "target": "delta",
   "track": "track.mario_kart_stadium",
   "cc": "200",
   "sign": "-",
   "expectedMs": -355,
   "expectedText": "-0:00.355",
-  "windowFrames": 35
+  "windowFrames": 37
+ },
+ {
+  "file": "clock_clip_102507_run01_lap2.png",
+  "clip": "clip_102507_run01.mp4",
+  "lap": 2,
+  "track": "track.mario_kart_stadium",
+  "target": "clock",
+  "cc": "200",
+  "sign": "",
+  "expectedMs": 27955,
+  "expectedText": "0:27.955",
+  "windowFrames": 30
  },
  {
   "file": "pos_clip_102507_run01_lap2.png",
   "clip": "clip_102507_run01.mp4",
   "lap": 2,
+  "target": "delta",
   "track": "track.mario_kart_stadium",
   "cc": "200",
   "sign": "+",
   "expectedMs": 787,
   "expectedText": "+0:00.787",
-  "windowFrames": 29
+  "windowFrames": 30
  }
 ]
