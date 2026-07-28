@@ -321,6 +321,20 @@ class Analyzer:
             return top
         return None
 
+    # The hint marks a screen that HAS a cc switch, which is what makes the
+    # banner colour meaningful — and it is absent on the transition frames the
+    # banner-alone rule was rejected for. It sits exactly on its stored anchor:
+    # measured 0.984 there with no search at all.
+    #
+    # It reads 0.31 when the console's language renders "150 cc" instead of
+    # "150cc". The bar is wider then, and a rigid correlation of the narrower
+    # template lands ~14 px off as a compromise. That is a language variant to
+    # cut when it matters, NOT a reason to search — the position never moves.
+    CC_HINT_THR = 0.70
+
+    def _cc_toggle_visible(self, frame) -> bool:
+        return self.tdb.corr(frame, T + "menu_hint_cc_toggle", 1) >= self.CC_HINT_THR
+
     def _menu_cc(self, frame, thr=0.72):
         """Menu-phase cc gate from the track-name BANNER alone (006 blue=150cc,
         007 red=200cc). The banner sits at the bottom on BOTH the cc-confirm
@@ -444,6 +458,22 @@ class Analyzer:
         # same class to hold ~300ms; None gaps (uncertain frames) don't reset the
         # timer (they're skipped), only a genuinely different class does, so a
         # brief transient never commits and a real L/R toggle still lands fast.
+        if cc is None and self._cc_toggle_visible(frame):
+            # The badge only exists on the cc-confirm screen. On the GHOST menu
+            # it is a faint watermark (measured 0.684 against a 0.70 gate), so
+            # banner+badge can never agree there and the cc could not change at
+            # all until you happened to pass a screen with a solid badge. That
+            # is the "switching to 200cc takes seconds" the user reported, and
+            # why it felt asymmetric: whichever class you were already on kept
+            # itself.
+            #
+            # The cc-toggle hint is the missing gate. Its presence means this
+            # screen HAS a cc switch, which is exactly the condition under
+            # which the banner colour means something — and it is absent on the
+            # transition frames the banner-alone rule was rejected for. The
+            # banner then supplies the value, and it is not a close call:
+            # measured 0.997 for the class shown against -0.514 for the other.
+            cc = self._menu_cc(frame)
         if cc is not None:
             stable_cc = self._debounced_ms("cc_confirm", cc, ms, hold=300)
             if stable_cc is not None:
