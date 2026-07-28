@@ -1,0 +1,59 @@
+{
+ "version": 1,
+ "note": "In-race COIN COUNTER digits (00..10). Icon + two digits; both columns are read, so 10 needs no colour special case. Same model as clock_grid.json. Seeded from a real frame (icon 14..47, digits near 58..76 and 78..101 inside the anchor); place it exactly at /deltagrid (target: coins).",
+ "roi": [
+  39,
+  643,
+  114,
+  54
+ ],
+ "glyphRows": [
+  10,
+  44
+ ],
+ "glyphW": 21,
+ "columns": [
+  {
+   "x": 58,
+   "tilt": -0.138
+  },
+  {
+   "x": 79,
+   "tilt": -0.138
+  }
+ ],
+ "segLong": 10,
+ "segShort": 7,
+ "pixelThresh": 0.55,
+ "areaFrac": 0.4,
+ "segOffsets": {
+  "top_middle": [
+   -1,
+   -2
+  ],
+  "left_middle": [
+   -3,
+   0
+  ],
+  "right_middle": [
+   0,
+   0
+  ],
+  "center": [
+   -2,
+   0
+  ],
+  "left_bottom": [
+   -3,
+   0
+  ],
+  "right_bottom": [
+   -1,
+   0
+  ],
+  "middle_bottom_edge": [
+   -2,
+   0
+  ]
+ }
+}

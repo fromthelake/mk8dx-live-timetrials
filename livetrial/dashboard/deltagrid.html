@@ -36,6 +36,8 @@ kbd { background:#2a2a22; border:1px solid var(--ln); border-radius:4px; padding
       <select id="target">
         <option value="delta">ghost delta</option>
         <option value="clock">race clock / lap time</option>
+        <option value="lap">lap counter</option>
+        <option value="coins">coins</option>
       </select>
       <select id="grp">
         <option value="+">positive (behind)</option>
@@ -75,11 +77,23 @@ let SEGS = {}, DIGITS = {};
 
 const grp = () => $("#grp").value;
 
-const isClock = () => $("#target").value === "clock";
-/* the clock has ONE column set; the delta has one per sign, because '-' is
-   narrower than '+' and shifts every digit after it */
+/* Every 7-segment field this page can place. `signed` is the odd one out:
+   the delta keeps one column set per sign, because '-' is narrower than '+'
+   and shifts every digit after it. The rest have a single set. */
+const TGT = {
+  delta: { api: "api/deltagrid", file: "delta_grid.json", signed: true,
+           label: "ghost delta", names: ["M", "S1", "S2", "ms1", "ms2", "ms3"] },
+  clock: { api: "api/clockgrid", file: "clock_grid.json", signed: false,
+           label: "race clock",  names: ["M", "S1", "S2", "ms1", "ms2", "ms3"] },
+  lap:   { api: "api/lapgrid",   file: "lap_grid.json",   signed: false,
+           label: "lap counter", names: ["lap"] },
+  coins: { api: "api/coinsgrid", file: "coins_grid.json", signed: false,
+           label: "coins",       names: ["tens", "ones"] },
+};
+const tgt = () => TGT[$("#target").value] || TGT.delta;
+const signed = () => tgt().signed;
 function cols(sign) {
-  return isClock() ? G.columns : G.columns[sign === "-" ? "-" : "+"];
+  return signed() ? G.columns[sign === "-" ? "-" : "+"] : G.columns;
 }
 /* a cell is a PARALLELOGRAM: x is its left edge at the BOTTOM row, and it
    slides by `tilt` for every row above. Top and bottom stay horizontal. */
@@ -116,7 +130,7 @@ function draw() {
   let lines = [];
   for (const m of MAN) {
     if ((m.target || "delta") !== $("#target").value) continue;
-    if (!isClock() && grp() !== "*" && m.sign !== grp()) continue;
+    if (signed() && grp() !== "*" && m.sign !== grp()) continue;
     const im = IMGS[m.file];
     if (!im || !im.complete) continue;
     const cv = document.createElement("canvas");
@@ -142,7 +156,7 @@ function draw() {
     // the sign cell — '+' has a vertical stem, '-' does not. Drawn so it can be
     // placed by eye like everything else; it was invisible before, which made
     // every negative delta silently read as positive.
-    if (CELL && G.signBox && !isClock()) {
+    if (CELL && G.signBox && signed()) {
       const [sxx, sww] = G.signBox;
       c.strokeStyle = "#ffd54a";
       c.strokeRect(sxx * z, 22 + gy0 * z, sww * z, (gy1 - gy0) * z);
@@ -254,7 +268,7 @@ function panel() {
     sh.appendChild(field(o, "v", i ? "row bottom" : "row top"));
   });
   sh.appendChild(field(G, "glyphW", "glyph w"));
-  if (!isClock() && G.signBox) {
+  if (signed() && G.signBox) {
     [0, 1].forEach(j => {
       const o = { get v() { return G.signBox[j]; }, set v(n) { G.signBox[j] = n; } };
       sh.appendChild(field(o, "v", j ? "sign w" : "sign x"));
@@ -275,10 +289,10 @@ function panel() {
 
   const cs = $("#cols"); cs.innerHTML = "";
   const sign = grp() === "-" ? "-" : "+";
-  $("#grpname").textContent = isClock() ? "race clock"
+  $("#grpname").textContent = !signed() ? tgt().label
                             : sign === "-" ? "negative (ahead)" : "positive (behind)";
   const arr = cols(sign);
-  const names = ["M", "S1", "S2", "ms1", "ms2", "ms3"];
+  const names = tgt().names;
   arr.forEach((_, i) => {
     const t = { get v() { return arr[i].tilt; }, set v(n) { arr[i].tilt = n; } };
     const o = { get v() { return arr[i].x; }, set v(n) { arr[i].x = n; } };
@@ -296,7 +310,7 @@ function panel() {
 }
 
 async function load() {
-  G = await (await fetch(isClock() ? "api/clockgrid" : "api/deltagrid")).json();
+  G = await (await fetch(tgt().api)).json();
   const meta = await (await fetch("api/deltagrid/segments")).json();
   SEGS = meta.segs; DIGITS = meta.digits;
   MAN = await (await fetch("api/deltagrid/refs")).json();
@@ -316,11 +330,9 @@ $("#btnSeg").onclick = e => { SEG = !SEG; e.target.classList.toggle("on", SEG); 
 $("#btnCell").onclick = e => { CELL = !CELL; e.target.classList.toggle("on", CELL); draw(); };
 $("#btnReset").onclick = load;
 $("#btnSave").onclick = async () => {
-  const url = isClock() ? "api/clockgrid" : "api/deltagrid";
-  const r = await fetch(url, { method: "POST", body: JSON.stringify(G) });
+  const r = await fetch(tgt().api, { method: "POST", body: JSON.stringify(G) });
   $("#score").textContent = (await r.json()).ok
-    ? ("saved to config/" + (isClock() ? "clock_grid.json" : "delta_grid.json"))
-    : "save FAILED";
+    ? ("saved to config/" + tgt().file) : "save FAILED";
 };
 load();
 </script>

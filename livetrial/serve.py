@@ -26,6 +26,16 @@ from livetrial import engine, storage  # noqa: E402
 DASH = HERE / "dashboard"
 DEFAULT_ASSETS = HERE.parent / "MK8DX Clean Assets"
 
+# Every 7-segment digit field the calibrator can place, GET and POST through
+# the same two handlers. They were four copies of the same twelve lines, which
+# is how the delta grid and the clock grid drifted apart in the first place.
+DIGIT_GRIDS = {
+    "/api/clockgrid": "clock_grid.json",
+    "/api/deltagrid": "delta_grid.json",
+    "/api/lapgrid": "lap_grid.json",
+    "/api/coinsgrid": "coins_grid.json",
+}
+
 
 def build_meta(root: Path) -> dict:
     """Compact catalog for the dashboard: names, icon paths and stats per
@@ -490,23 +500,12 @@ def make_handler(store: RunStore):
 
         def do_POST(self):
             path = self.path.split("?")[0]
-            if path == "/api/clockgrid":
+            if path in DIGIT_GRIDS:
                 try:
                     n = int(self.headers.get("Content-Length") or 0)
                     body = self.rfile.read(n)
-                    json.loads(body)
-                    (DASH.parent / "config" / "clock_grid.json").write_text(
-                        body.decode("utf-8"), encoding="utf-8")
-                    self._send(200, b'{"ok":true}', "application/json")
-                except Exception as e:  # noqa: BLE001
-                    self._send(400, json.dumps({"ok": False, "error": str(e)}).encode(),
-                               "application/json")
-            elif path == "/api/deltagrid":
-                try:
-                    n = int(self.headers.get("Content-Length") or 0)
-                    body = self.rfile.read(n)
-                    json.loads(body)
-                    (DASH.parent / "config" / "delta_grid.json").write_text(
+                    json.loads(body)                    # reject malformed input
+                    (DASH.parent / "config" / DIGIT_GRIDS[path]).write_text(
                         body.decode("utf-8"), encoding="utf-8")
                     self._send(200, b'{"ok":true}', "application/json")
                 except Exception as e:  # noqa: BLE001
@@ -562,26 +561,32 @@ def make_handler(store: RunStore):
                            "text/html; charset=utf-8")
             elif path == "/api/staffsplits":
                 self._send(200, json.dumps(_staff_splits()).encode(), "application/json")
-            elif path == "/api/clockgrid":
-                gp = DASH.parent / "config" / "clock_grid.json"
+            elif path in DIGIT_GRIDS:
+                gp = DASH.parent / "config" / DIGIT_GRIDS[path]
                 self._send(200 if gp.is_file() else 404,
                            gp.read_bytes() if gp.is_file() else b'{"error":"missing"}',
                            "application/json")
-            elif path == "/api/deltagrid":
-                gp = DASH.parent / "config" / "delta_grid.json"
-                self._send(200 if gp.is_file() else 404,
-                           gp.read_bytes() if gp.is_file()
-                           else b'{"error":"run tests/_delta_harvest.py first"}',
-                           "application/json")
             elif path == "/api/deltagrid/refs":
-                mp = DASH.parent / "config" / "delta_refs" / "manifest.json"
-                self._send(200 if mp.is_file() else 404,
-                           mp.read_bytes() if mp.is_file() else b"[]", "application/json")
+                # one manifest per harvester, merged: the calibrator filters by
+                # `target`, so lap and coin references drop straight into the
+                # page that already places the clock and the delta
+                man: list = []
+                for d in ("delta_refs", "lapcoin_refs"):
+                    mp = DASH.parent / "config" / d / "manifest.json"
+                    if mp.is_file():
+                        try:
+                            man += json.loads(mp.read_text(encoding="utf-8"))
+                        except Exception:  # noqa: BLE001
+                            pass
+                self._send(200, json.dumps(man).encode(), "application/json")
             elif path == "/api/deltagrid/ref":
                 from urllib.parse import parse_qs, urlparse
                 f = (parse_qs(urlparse(self.path).query).get("f") or [""])[0]
-                rp = (DASH.parent / "config" / "delta_refs" / f).resolve()
-                base = (DASH.parent / "config" / "delta_refs").resolve()
+                cfg = DASH.parent / "config"
+                rp = (cfg / "lapcoin_refs" / f).resolve()
+                if not rp.is_file():
+                    rp = (cfg / "delta_refs" / f).resolve()
+                base = cfg.resolve()
                 if rp.is_file() and str(rp).startswith(str(base)):
                     self._send(200, rp.read_bytes(), "image/png")
                 else:
