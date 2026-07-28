@@ -39,7 +39,9 @@ DB = REPO / "MK8DX Clean Assets"
 # this is deliberately generous — the point is WHICH crossings exist; the lag
 # is reported separately and judged on its own.
 NEAR_MS = 1500
-RULES = [("whole-box thr=0.66 (shipped)", None, 0.66, 0.0)]
+RULES = ([("whole-box thr=0.66 (shipped)", None, 0.66, 0.0)]
+         + [(f"shipped + advance ratio >= {a:.2f}", "adv", 0.66, a)
+            for a in (0.55, 0.60, 0.65, 0.70, 0.75, 0.80)])
 
 # MEASURED AND REJECTED, so the next attempt starts from a result:
 # a coin-counter-style diff-region with a margin scored 33/40 at best against
@@ -84,12 +86,12 @@ def _replay(frames: list, laps: int, rule) -> dict[int, int]:
     for rel, corrs, got in frames:
         if cur >= laps:
             break
-        ok = False
-        if kind is None:
-            ok = corrs[cur] >= thr          # corrs[cur] is the NEXT lap (0-based)
-        elif got is not None:
-            lap, score, sec = got
-            ok = lap == cur + 1 and score >= thr and score - sec >= margin
+        ok = corrs[cur] >= thr              # corrs[cur] is the NEXT lap (0-based)
+        if ok and kind == "adv":
+            # an ADDITIONAL condition, never a replacement: it can only remove
+            # a fire, so validation only has to prove no real crossing is lost
+            adv = got[cur - 1] if got else None
+            ok = adv is not None and adv >= margin
         if ok and Analyzer._debounced(stub, "lap", cur + 1, 3, rel) is not None:
             cur += 1
             out[cur] = rel
@@ -142,7 +144,8 @@ def one(job: tuple) -> dict:
             rgb = cv2.cvtColor(f, cv2.COLOR_BGR2RGB)
             fam = engine.LAP7 if laps == 7 else engine.LAP3
             reads.append((ms, laps,
-                          [db.corr(rgb, fam[k], search=2) for k in range(laps)], None))
+                          [db.corr(rgb, fam[k], search=2) for k in range(laps)],
+                          [db.lap_advanced(rgb, laps, n) for n in range(1, laps)]))
         proc.feed(f, ms)
     cap.release()
     proc.finalize(int(i / fps * 1000))

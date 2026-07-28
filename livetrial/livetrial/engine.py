@@ -764,8 +764,35 @@ class Analyzer:
         # -> whole runs got zero lap events. Only 2 templates are checked, so the
         # wider sweep costs ~0.5ms/frame — negligible next to the ~9ms racing mean.
         # (`c_cur`/`c_next`/`lap_seen` were read at the top of the frame.)
+        #
+        # Correlation alone cannot finish the job, because a digit whose
+        # segments are a SUBSET of the next one matches the next one perfectly.
+        # Of all six adjacent lap pairs exactly one is such a subset, and it is
+        # the one that failed: a 7-segment "6" is a "5" plus the bottom-left
+        # stroke (lit only in 5: 3 px; lit only in 6: 61 px, against 58..310
+        # for every other pair). So "6/7" reached 0.661 against a 0.66
+        # threshold while the counter plainly showed 5/7 — lap 6 fired 1.3 s
+        # into lap 5 on Baby Park and swallowed the real crossing 8.5 s later.
+        # Requiring c_next > c_cur cannot fix it: on a 6 frame the SUBSET "5"
+        # still scores higher (0.914 vs 0.850).
+        #
+        # So ask the one question that separates them — are the strokes only
+        # the NEXT digit lights actually lit — scored against ON/OFF references
+        # so the HUD's transparency and the scenery behind it drop out.
+        # Measured 0.47..0.52 while it still shows 5, 0.87..0.91 once it shows
+        # 6. This is an EXTRA condition, never a replacement, so it can only
+        # remove a fire: corpus 38/40 with 2 spurious -> 40/40 with none, at
+        # every threshold from 0.55 to 0.80 (_lap_counter_check.py).
+        # A VETO, not a requirement: an illegible counter (too little ON/OFF
+        # contrast — a dark section, an occlusion) has no opinion and must not
+        # cost a lap. Only a reading that positively says "the new stroke is
+        # dark" blocks the advance. The Baby Park false fire measures 0.515,
+        # so the veto still catches it.
         if r["lap"] < r["lapCount"]:
-            if c_next >= 0.66 and self._debounced("lap", r["lap"] + 1, 3, ms):
+            adv = m.lap_advanced(frame, r["lapCount"], r["lap"])
+            vetoed = adv is not None and adv < m.LAP_ADV_MIN
+            if c_next >= 0.66 and not vetoed \
+                    and self._debounced("lap", r["lap"] + 1, 3, ms):
                 r["lap"] += 1
                 r["events"].append({"t": rel, "type": "lap", "lap": r["lap"]})
 

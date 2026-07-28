@@ -93,6 +93,18 @@ class FakeDb:
         """Script key `denom`: what the counter's denominator reads (3/7/None)."""
         return self.scores.get("denom")
 
+    LAP_ADV_MIN = 0.70
+
+    def lap_advanced(self, frame, laps, cur, search=2):
+        """Script key `adv`: how lit the strokes only lap cur+1 has are.
+
+        These cases run on BLACK frames — the whole point is to drive the state
+        machine from scripted scores, not pixels — so the real reader would see
+        no contrast at all here. Default None = "no opinion", which is what an
+        illegible counter means and what the engine treats as no veto. A case
+        that wants to exercise the veto sets `adv` explicitly."""
+        return self.scores.get("adv")
+
 
 class _NoProbe:
     def _match_slot(self, rgb, role, lap_count):

@@ -82,6 +82,7 @@ class TemplateDb:
         self._discriminate()
         self._build_coin_last_digit()
         self._build_lap_denominator()
+        self._build_lap_advance()
 
     # Coin counter shows "00".."10" (icon + two 7-segment digits). Matching the
     # whole counter fails: the shared icon + leading "0" dominate, and "7" is a
@@ -260,6 +261,89 @@ class TemplateDb:
         if ratio <= self.LAP_DENOM_LO:
             return 7
         return None
+
+    # "Has the counter advanced from N to N+1?" asked as the one question that
+    # separates them: are the strokes only N+1 lights actually lit?
+    #
+    # Whole-template correlation cannot answer it, because a digit whose
+    # segments are a SUBSET of the next one matches the next one perfectly.
+    # Measured across the lap templates, exactly one pair is a subset — and it
+    # is the pair that failed in the corpus:
+    #     5 vs 6:  lit only in 5:   3 px    lit only in 6:  61 px
+    #     every other pair:        58..310            58..310
+    # A 7-segment "6" is a "5" plus the bottom-left stroke. So on a 6 frame the
+    # "5" template finds all of ITS pixels lit and scores 0.914, HIGHER than
+    # the true "6" at 0.850 — which is why requiring next > current would break
+    # the real crossing — while on a 5 frame the "6" template is short only
+    # those 61 dark pixels and still reaches 0.661 against a 0.66 threshold.
+    # That fired lap 6 1.3 s into lap 5 on Baby Park and swallowed the real
+    # crossing 8.5 s later. Same failure the coin counter documents ("7 is a
+    # segment-subset of 3"), and the same shape of fix.
+    #
+    # Scored like the 3-vs-7 denominator: brightness of the "only next" strokes
+    # against ON (lit in both — the flag and "/N") and OFF (opaque in both, lit
+    # in neither) references, so it is immune to the HUD's transparency and to
+    # whatever scenery is behind it.
+    # Measured on the Baby Park 5->6 pair: 0.47..0.52 while the counter still
+    # shows 5, 0.87..0.91 once it shows 6. 0.70 is the middle of that gap.
+    LAP_ADV_MIN = 0.70
+
+    def _build_lap_advance(self):
+        from PIL import Image
+        self._lap_adv: dict = {}
+        for laps in (3, 7):
+            try:
+                ims = [np.asarray(Image.open(
+                    self.root / next(r for r in self.db["collections"]["hudTemplates"]
+                                     if r["id"] == f"hud_template.hud_lap{laps}_{n}"
+                                     )["assets"]["template"]["path"]).convert("RGBA"))
+                       for n in range(1, laps + 1)]
+                anchor = next(r for r in self.db["collections"]["hudTemplates"]
+                              if r["id"] == f"hud_template.hud_lap{laps}_1")["anchor"]
+            except Exception:
+                continue
+            lum = [im[:, :, :3].astype(np.float32).mean(2) for im in ims]
+            solid = [im[:, :, 3] > 128 for im in ims]
+            on = [s & (l > self.LAP_DENOM_LIT) for s, l in zip(solid, lum)]
+            for i in range(laps - 1):
+                only = on[i + 1] & ~on[i]
+                both = on[i] & on[i + 1]
+                dark = solid[i] & solid[i + 1] & ~on[i] & ~on[i + 1]
+                if only.sum() < 30 or both.sum() < 60 or dark.sum() < 60:
+                    continue
+                self._lap_adv[(laps, i + 1)] = {
+                    "anchor": anchor, "h": ims[0].shape[0], "w": ims[0].shape[1],
+                    "only": np.where(only), "on": np.where(both), "off": np.where(dark)}
+
+    def lap_advanced(self, frame, laps, cur, search=2):
+        """Ratio in ~[0,1] that the counter now shows cur+1 rather than cur,
+        or None when the counter is not legible on this frame. The caller
+        thresholds it — see LAP_ADV_MIN."""
+        d = self._lap_adv.get((laps, cur))
+        if not d:
+            return None
+        g = frame[:, :, :3].astype(np.float32).mean(2)
+        H, W = g.shape
+        ax, ay = d["anchor"]["x"], d["anchor"]["y"]
+        ys_on, xs_on = d["on"]
+        ys_off, xs_off = d["off"]
+        ys_o, xs_o = d["only"]
+        best = None
+        for dy in range(-search, search + 1):
+            for dx in range(-search, search + 1):
+                x, y = ax + dx, ay + dy
+                if x < 0 or y < 0 or y + d["h"] > H or x + d["w"] > W:
+                    continue
+                on = g[ys_on + y, xs_on + x].mean()
+                off = g[ys_off + y, xs_off + x].mean()
+                # align on the strongest ON/OFF contrast — where the counter
+                # really sits, independent of which digit it shows
+                if best is None or on - off > best[0]:
+                    best = (on - off, g[ys_o + y, xs_o + x].mean(), on, off)
+        if best is None or best[0] < self.LAP_DENOM_MIN_CONTRAST:
+            return None
+        _, lit, on, off = best
+        return float((lit - off) / (on - off))
 
     def _discriminate(self):
         """For state families (coins, laps, mushrooms) re-sample each template on the
