@@ -111,23 +111,57 @@ def _stamp_race_time(run: dict) -> None:
         e["race"] = max(0, int(e.get("t") or 0) - paused)
     run["pausedMs"] = paused
 
-    samples = [(int(a), int(b)) for a, b in (run.pop("_clockSamples", None) or [])]
-    if len(samples) < 3:
-        return
-    samples.sort()
-    offs = [t - c for t, c in samples]
-    keep = []
-    for i, (s, off) in enumerate(zip(samples, offs)):
-        near = sorted(offs[max(0, i - 4):i + 5])
-        if abs(off - near[len(near) // 2]) <= 400:
-            keep.append((s[0], s[1]))
-    if len(keep) < 3:
+    keep = clean_clock_samples(run.pop("_clockSamples", None))
+    if not keep:
         return
     for e in events:
-        t = int(e.get("t") or 0)
-        st, sc = min(keep, key=lambda s: abs(s[0] - t))
-        e["race"] = max(0, sc + (t - st))
+        e["race"] = race_at(int(e.get("t") or 0), keep)
     run["raceClockSamples"] = len(keep)
+
+
+def clean_clock_samples(samples) -> list:
+    """(wall t, game clock) pairs with the misreads dropped, or [] if too few.
+
+    The offset (t - clock) is constant while the race runs and steps up by the
+    pause when one happens, so a sample is judged against the offset of its
+    SEGMENT — samples with no long wall gap before them.
+
+    It used to be judged against a +-4 neighbourhood median, and that is not
+    enough: the clock freezes for ~3 s on every lap report, which at 8
+    samples/s is ~25 consecutive readings that all agree on the WRONG offset
+    and outvote the local median. Measured cost of getting this wrong: a lap-3
+    event stamped 43.6 s into an 84 s race, because the frozen clock was still
+    showing lap 2's time. A whole segment's median cannot be captured that way
+    — a freeze is seconds, a segment is the whole race.
+
+    Segments are split on a wall gap, because that is what a pause looks like
+    (the HUD is covered, so nothing is sampled) and a freeze is not (sampling
+    continues at its normal rate throughout)."""
+    s = sorted((int(a), int(b)) for a, b in (samples or []))
+    if len(s) < 3:
+        return []
+    segs, cur = [], [s[0]]
+    for prev, nxt in zip(s, s[1:]):
+        if nxt[0] - prev[0] <= 2000:
+            cur.append(nxt)
+        else:
+            segs.append(cur)
+            cur = [nxt]
+    segs.append(cur)
+    keep = []
+    for seg in segs:
+        offs = sorted(t - c for t, c in seg)
+        mid = offs[len(offs) // 2]
+        keep += [p for p in seg if abs((p[0] - p[1]) - mid) <= 400]
+    return keep if len(keep) >= 3 else []
+
+
+def race_at(t: int, keep: list) -> int:
+    """Wall-ms since GO -> the game clock, via the nearest surviving sample.
+    Exposed so anything JUDGING the timeline converts the way the engine does
+    instead of subtracting its own idea of the pause."""
+    st, sc = min(keep, key=lambda s: abs(s[0] - t))
+    return max(0, sc + (t - st))
 
 
 class Analyzer:
