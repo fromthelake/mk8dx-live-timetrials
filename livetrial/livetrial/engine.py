@@ -248,12 +248,27 @@ class Analyzer:
         matched, so a plain counter never reset on the frames in between and
         two isolated noise frames minutes apart passed a 2-frame debounce. With
         `ms` given, a gap longer than `gap` starts the count over."""
-        prev, count, last = self.stable.get(key, (None, 0, None))
+        prev, count, last, first = self.stable.get(key, (None, 0, None, None))
         fresh = candidate != prev or (
             ms is not None and last is not None and ms - last > gap)
         count = 1 if fresh else count + 1
-        self.stable[key] = (candidate, count, ms if ms is not None else last)
+        first = ms if fresh else first
+        self.stable[key] = (candidate, count, ms if ms is not None else last, first)
         return candidate if count >= need else None
+
+    def _first_seen(self, key, ms):
+        """When the accepted candidate FIRST appeared, not when it convinced us.
+
+        A debounce is evidence-gathering, and dating an event to the end of it
+        is dating it wrong — by up to `hold` for coins (130 ms) and by however
+        long three legible reads take for a lap. The user spotted it by eye:
+        a coin appears in the log slightly after the counter changes on screen.
+        """
+        v = self.stable.get(key)
+        if not v:
+            return ms
+        f = v[3] if len(v) > 3 else v[1]
+        return f if isinstance(f, int) else ms
 
     def _debounced_ms(self, key, candidate, ms, hold=130):
         """Time-based debounce: accept once the SAME candidate has been seen
@@ -778,7 +793,12 @@ class Analyzer:
         # (`val` was read at the top of the frame.)
         if val is not None:
             if self._debounced_ms("coins", val, ms, 130) == val and val != r["coins"]:
-                r["events"].append({"t": rel, "type": "coin", "from": r["coins"], "to": val})
+                # dated to when the counter CHANGED, not to when 130 ms of it
+                # had convinced us — the difference is visible against the
+                # race clock on screen
+                at = self._first_seen("coins", ms) - r["goAtMs"]
+                r["events"].append({"t": at, "type": "coin",
+                                    "from": r["coins"], "to": val})
                 r["coins"] = val
 
         # laps: strictly increasing BY ONE, so only the NEXT lap needs checking —
@@ -823,7 +843,8 @@ class Analyzer:
             if seen_lap == r["lap"] + 1:
                 if self._debounced("lap", seen_lap, LAP_STABLE_READS, ms):
                     r["lap"] = seen_lap
-                    r["events"].append({"t": rel, "type": "lap", "lap": r["lap"]})
+                    at = self._first_seen("lap", ms) - r["goAtMs"]
+                    r["events"].append({"t": at, "type": "lap", "lap": r["lap"]})
             elif seen_lap == r["lap"]:
                 self.stable.pop("lap", None)
         elif seen_lap is None and r["lap"] < r["lapCount"]:
@@ -910,7 +931,9 @@ class Analyzer:
         if mid is not None:
             n = int(mid.rsplit("_", 1)[1])
             if self._debounced("mush", n, 3, ms) == n and n < r["mushrooms"]:
-                r["events"].append({"t": rel, "type": "mushrooms", "from": r["mushrooms"], "to": n})
+                at = self._first_seen("mush", ms) - r["goAtMs"]
+                r["events"].append({"t": at, "type": "mushrooms",
+                                    "from": r["mushrooms"], "to": n})
                 r["mushrooms"] = n
         if r["mushrooms"] == 1:
             if ring:
