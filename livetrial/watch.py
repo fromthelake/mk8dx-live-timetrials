@@ -130,6 +130,7 @@ class Narrator:
         self._ev_seen = {}     # re-detected after a reset is NOT news
         self._reading_for = None  # run we've already announced "reading result" for
         self._race = None         # last read of the in-race clock, for stamping
+        self._race_ms = -1        # ...as ms, so a backwards read can be rejected
         self._lap_sum = 0         # cumulative HUD lap time, exact race clock
         self._lap_run = None      # which run that sum belongs to
 
@@ -145,11 +146,27 @@ class Narrator:
             it["data"] = data or {}
         if race:
             it["race"] = race
+        else:
+            # Outside a race there IS no race clock, and elapsed SESSION time
+            # is meaningless to a driver — "128:33" next to "1:19" reads as two
+            # numbers on one scale when they are two different clocks. The time
+            # of day cannot be confused with a lap time.
+            it["wall"] = datetime.now().strftime("%H:%M")
         self.items.appendleft(it)
 
     def step(self, proc: RunProcessor, ms: int, clock: str | None = None):
-        if clock:
-            self._race = clock
+        # A race clock only ever goes FORWARD. Rejecting a backwards read is
+        # what keeps the frozen lap time out of the stamps: during a report the
+        # clock stops on that lap's time, the tint PULSES, and on the white
+        # phase the freeze test says "not a lap time" — so a coin picked up at
+        # 0:57 was stamped 0:29, the lap-2 time. The engine survives this
+        # because it medians a whole segment afterwards; the ticker stamps live
+        # and has no second chance.
+        if clock and proc.state == "RACING":
+            from livetrial.results import time_to_ms
+            v = time_to_ms(clock)
+            if v is not None and v >= self._race_ms:
+                self._race, self._race_ms = clock, v
         st = proc.state
         if st != self._state:
             if st == "ARMED":
@@ -194,9 +211,14 @@ class Narrator:
         elif self._reading_for is not None:
             self._reading_for = None
         run = proc.an.run
+        if run is None:
+            # between runs there is no race clock — carrying the last one over
+            # stamped the next run's "GO!" with the previous run's finish time
+            self._race, self._race_ms = None, -1
         if run is not None:
             if self._lap_run != run["run"]:
                 self._lap_run, self._lap_sum = run["run"], 0
+                self._race, self._race_ms = None, -1
             seen = self._ev_seen.get(run["run"], 0)
             fresh = run["events"][seen:]
             skip = set()
@@ -396,6 +418,8 @@ class Recorder:
         self.lock = threading.Lock()
         self._q: queue.Queue | None = None
         self._writer: threading.Thread | None = None
+        self.written = 0        # frames handed to the encoder...
+        self.dropped = 0        # ...and frames the queue refused
 
     @staticmethod
     def _remux(raw: "Path | None", dst: Path) -> Path:
@@ -454,6 +478,7 @@ class Recorder:
                  "-threads", "2",  # cap encoder CPU: it must never starve the pipeline
                  "-pix_fmt", "yuv420p", str(self._raw)],
                 stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self.written = self.dropped = 0      # per clip, not per session
             self._q = queue.Queue(maxsize=120)  # ~4s at 30fps
             proc, q = self.proc, self._q
 
@@ -514,8 +539,14 @@ class Recorder:
             frame = cv2.resize(frame, self.size, interpolation=cv2.INTER_AREA)
         try:
             q.put_nowait(frame.tobytes())
+            self.written += 1
         except queue.Full:
-            pass  # drop newest — never block the media thread
+            # Dropping here does not just lose a frame, it SHORTENS the clip:
+            # ffmpeg is told -r 30 and counts what it receives, so a drop moves
+            # every later frame earlier. Counted so the cost is visible instead
+            # of showing up later as a clip whose timing drifts against the
+            # game clock.
+            self.dropped += 1
 
     def stop(self) -> Path | None:
         with self.lock:
@@ -703,9 +734,11 @@ def main():
     # what the media thread needs to know about a pause, published by the
     # analysis loop: the engine owns the detection, this is only a mirror
     pause_state: dict = {"since": None}
+    media_rate: dict = {"fps": None}   # what the media thread really achieves
 
     def media_loop():
         last, full, tick = None, None, 0
+        loop_t0, loop_n = time.monotonic(), 0
         # the tail kept from a long pause, JPEG so the ring costs ~4 MB and not
         # the ~90 MB the same 1.5 s of raw 1080p frames would
         pause_tail: deque = deque(maxlen=15)
@@ -765,6 +798,14 @@ def main():
                             ok, jpg = cv2.imencode(".jpg", full, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
                             if ok:
                                 preroll.append(jpg.tobytes())
+            loop_n += 1
+            el = time.monotonic() - loop_t0
+            if el >= 5.0:
+                # The loop writes ONE frame per iteration and tells ffmpeg 30
+                # fps. If it cannot hold 30 iterations a second the clip is
+                # short by the difference, with no drop reported anywhere.
+                media_rate["fps"] = round(loop_n / el, 2)
+                loop_t0, loop_n = time.monotonic(), 0
             dt = t_next - time.monotonic()
             if dt > 0:
                 time.sleep(dt)
@@ -895,6 +936,8 @@ def main():
                 "current": ({k: proc.an.run.get(k) for k in ("run", "lapCount", "coins", "lap", "mushrooms")}
                             if proc.an.run else None),
                 "ticker": list(narrator.items)[:25],
+                "capture": {"mediaFps": media_rate["fps"],
+                            "recWritten": rec.written, "recDropped": rec.dropped},
             })
     except KeyboardInterrupt:
         pass

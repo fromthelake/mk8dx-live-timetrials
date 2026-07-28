@@ -45,6 +45,9 @@ CLOCK_SAMPLE_MS = 120
 # between are the flash and do not reset the count; seeing the CURRENT lap
 # again does, because that is evidence we have not crossed.
 LAP_STABLE_READS = 3
+# How long the item ring must be gone, with the rest of the HUD still up,
+# before it counts as the LAST mushroom being used. See the ring-exit block.
+RING_EXIT_MS = 900
 
 # A run that has lost the HUD and shows NO menu evidence is kept alive (a dark
 # track section must never end a live race). This is the stop-loss for the case
@@ -920,8 +923,18 @@ class Analyzer:
                 # ended holding one (and wrote it into submissions.json). With
                 # the HUD gone the timer is neither started nor cleared, so a
                 # genuine use during a gap is still reported when the HUD is back.
+                # 350 ms was not long enough. The coin and lap counters OUTLIVE
+                # the item ring at the finish, so the gate above still held
+                # while the race was already over: measured on tonight's six
+                # runs, three of the ring-exits landed at -173 ms, -95 ms and
+                # 0 ms relative to the finish — the race had ended and the
+                # player still had a mushroom, exactly as reported. A genuine
+                # use keeps the whole HUD up for far longer than the finish
+                # does. Cost of the longer wait: a last mushroom used inside
+                # the final RING_EXIT_MS is not reported. That is the right way
+                # round — this event is written into submissions.json.
                 self.ring_lost_since = self.ring_lost_since or ms
-                if ms - self.ring_lost_since > 350:
+                if ms - self.ring_lost_since > RING_EXIT_MS:
                     r["events"].append({"t": rel, "type": "mushroom_use_1to0_ring_exit"})
                     r["mushrooms"] = 0
                     self.ring_lost_since = None

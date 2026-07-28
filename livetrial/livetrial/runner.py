@@ -41,6 +41,36 @@ GHOST_GIVEUP_MS = 3000    # stop retrying an unreadable ghost this long after th
 ID_TRIES_MAX = 4
 
 
+def _drop_events_past_the_finish(run: dict) -> None:
+    """Remove in-race events dated at or after the player's finish.
+
+    The card knows exactly when the race ended, so this needs no threshold.
+    It exists for the item ring: the ring vanishes at the finish because the
+    HUD does, which read as "the last mushroom was used" on every run that
+    ended holding one — measured on six live runs, three landed at -173 ms,
+    -95 ms and 0 ms relative to the finish, with a mushroom still in hand.
+    The engine gates that on the rest of the HUD still being up, but the coin
+    and lap counters OUTLIVE the ring, so the gate alone cannot close it.
+
+    Only the ring-exit is dropped. A coin or a lap stamped slightly past the
+    total is detection lag on a real event; a mushroom use after the race is
+    over is not a late reading of anything.
+    """
+    total = (((run.get("results") or {}).get("player") or {}).get("totalMs"))
+    if not total:
+        return
+    keep, dropped = [], 0
+    for e in run.get("events") or []:
+        if e.get("type") == "mushroom_use_1to0_ring_exit" \
+                and e.get("race", e.get("t", 0)) >= total:
+            dropped += 1
+            continue
+        keep.append(e)
+    if dropped:
+        run["events"] = keep
+        run["droppedPastFinish"] = dropped
+
+
 class RunProcessor:
     def __init__(self, db_root: Path, out_dir: Path, *, use_easyocr=True, on_run=None):
         self.tdb = TemplateDb(Path(db_root))
@@ -232,6 +262,7 @@ class RunProcessor:
                 pass
         run["results"] = p["best"]
         run["identity"] = {k: v for k, v in p["identity"].items() if v}
+        _drop_events_past_the_finish(run)
         if self.on_run:
             self.on_run(run)
 

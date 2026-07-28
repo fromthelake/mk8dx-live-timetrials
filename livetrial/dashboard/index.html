@@ -2232,7 +2232,12 @@ function updateLive() {
     .map(i => { const r = tickerRow(i);
       // the race clock when the server stamped one, else session elapsed —
       // "12:40" for a race 28 seconds old was nobody's idea of a timestamp
-      const tt = i.race ? esc(i.race.replace(/\.\d+$/, "")) : fmtT(i.t).replace(/\.\d+$/, "");
+      // race clock inside a race, time of day outside one. Session-elapsed is
+      // the last resort (older payloads) and is the confusing one: it looks
+      // like a race time and is not.
+      const tt = i.race ? esc(i.race.replace(/\.\d+$/, ""))
+               : i.wall ? esc(i.wall)
+               : fmtT(i.t).replace(/\.\d+$/, "");
       return `<div class="tk ${r.cls}"><span class="tt">${tt}</span><span class="em">${r.icon}</span><span class="msg">${r.text}</span></div>`; })
     .join("") || `<div class="tickempty">
       <div class="step"><span class="n">1</span>🗺️ ${T("stepPick")}</div>
