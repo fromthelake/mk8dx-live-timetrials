@@ -604,10 +604,21 @@ class Analyzer:
         val = hudcounters.read_coins(frame, is_rgb=True)
         if val is None:
             val, _ = m.read_coins(frame)
+        # A legible lap DIGIT settles both questions the correlations used to
+        # answer — which lap, and whether the HUD is on screen at all — so the
+        # two template sweeps only run when the digit reader has no answer.
+        # They cost 0.59 ms a frame and were pure duplication once the reader
+        # landed. `lap_seen` is deliberately the weaker test: it feeds
+        # `hud_alive`, and a race must never be declared over because a digit
+        # was briefly unreadable.
+        seen_lap = hudcounters.read_lap(frame, is_rgb=True)
         fam = LAP7 if r["lapCount"] == 7 else LAP3
-        c_cur = m.corr(frame, fam[r["lap"] - 1], search=2)
-        c_next = m.corr(frame, fam[r["lap"]], search=2) if r["lap"] < r["lapCount"] else -1.0
-        lap_seen = c_cur >= 0.6 or c_next >= 0.6
+        if seen_lap is not None:
+            c_cur, c_next, lap_seen = 1.0, -1.0, True
+        else:
+            c_cur = m.corr(frame, fam[r["lap"] - 1], search=2)
+            c_next = m.corr(frame, fam[r["lap"]], search=2) if r["lap"] < r["lapCount"] else -1.0
+            lap_seen = c_cur >= 0.6 or c_next >= 0.6
         rules = self.flow["raceRules"]["mushrooms"]
         ring = m.match(frame, rules["ring"], 0.7)
         hud_alive = val is not None or lap_seen or ring
@@ -805,7 +816,6 @@ class Analyzer:
         # illegible frames in between are the flash, not evidence against.
         # Seeing the CURRENT lap again resets the count: that is positive
         # evidence we have not crossed yet.
-        seen_lap = hudcounters.read_lap(frame, is_rgb=True)
         if r["lap"] < r["lapCount"] and seen_lap is not None:
             if seen_lap == r["lap"] + 1:
                 if self._debounced("lap", seen_lap, LAP_STABLE_READS, ms):
@@ -845,6 +855,15 @@ class Analyzer:
         if hudtimes.clock_is_lap_time(frame, is_rgb=True):
             w = r.setdefault("_hudwin", {"clock": [], "delta": [], "gap": 0})
             w["gap"] = 0
+            # Every frame of the window, deliberately. Capping this at the
+            # first 15 reads to save time cost 7 of 18 lap times and 7 of 18
+            # deltas: the earliest reads sit in the tint's FADE-IN, where the
+            # delta is still pulsing, so the cap handed the vote its worst
+            # samples instead of a cross-section. The window is expensive
+            # (10.2 ms for the clock, 4.1 ms for the delta, on a quarter of a
+            # race's frames) and that is where the p99 goes — but any scheme
+            # that reads fewer frames has to SPREAD them across the window,
+            # not take the first N, and has to prove itself on the corpus.
             v = hudtimes.read_clock_time(frame, is_rgb=True)
             if v:
                 w["clock"].append(v)
