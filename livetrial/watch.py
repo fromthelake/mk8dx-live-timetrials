@@ -320,6 +320,14 @@ def ffmpeg_stream(name: str, size: str, fps: int, holder: dict | None = None):
                     try:
                         q.get_nowait()  # drop oldest
                         q.put_nowait(frame)
+                        # THE drop that costs accuracy: a frame the analyzer
+                        # never saw. The recorder's queue and the media thread's
+                        # rate only shorten the CLIP; this one loses evidence —
+                        # a coin, a lap crossing, a frame of a freeze window.
+                        # Counted because "are we keeping up" was, until now,
+                        # answerable only by inference.
+                        if holder is not None:
+                            holder["dropped"] = holder.get("dropped", 0) + 1
                     except queue.Empty:
                         pass
             rstop.set()
@@ -937,7 +945,11 @@ def main():
                             if proc.an.run else None),
                 "ticker": list(narrator.items)[:25],
                 "capture": {"mediaFps": media_rate["fps"],
-                            "recWritten": rec.written, "recDropped": rec.dropped},
+                            "recWritten": rec.written, "recDropped": rec.dropped,
+                            # frames the ANALYZER never saw — the only count
+                            # here that can make a run wrong
+                            "analysisSeen": frames,
+                            "analysisDropped": holder.get("dropped", 0)},
             })
     except KeyboardInterrupt:
         pass
