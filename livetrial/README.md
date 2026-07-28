@@ -241,6 +241,87 @@ right-side pattern (not the central verticals). Motion-blurred fast-rolling
 ms digits return None — the live panel simply shows the last good read
 (display aid only; nothing downstream depends on it).
 
+### 4c. Lap and coin counters (hudcounters.py) — read, not recognised
+
+Both counters used to be matched as whole images, and both paid for it. The lap
+counter is flag + digit + "/N", so ~85% of every comparison is pixels that never
+change — and of the six adjacent lap pairs exactly one is a segment SUBSET:
+
+    5 vs 6:  lit only in 5:   3 px    lit only in 6:  61 px
+    every other pair:        58..310            58..310
+
+A 7-segment "6" is a "5" plus the bottom-left stroke, so on a frame showing 6/7
+the "5" template scored 0.914 against the true "6" at 0.850. Lap 6 fired 1.3 s
+into lap 5 on Baby Park and the real crossing 8.5 s later was swallowed. The
+coin counter hit the same wall earlier and worked around it by reading only its
+last digit, with the orange "10" as a colour special case.
+
+A segment reader has neither problem: a subset is simply a different digit, and
+"10" is a 1 and a 0 in two columns. Geometry lives in `config/lap_grid.json` and
+`config/coins_grid.json`, placed by hand at `/deltagrid` (targets **lap
+counter** and **coins**) against real frames. These counters draw '1' CENTRED
+where the clock draws it on the right, so their grids carry a `digits` override
+naming the two central verticals; no other digit lights them.
+
+The counter FLASHES the new number in after a crossing — present on some frames,
+absent on others, on 3-lap and 7-lap tracks alike. So the advance waits for a
+STABLE value rather than counting frames: illegible frames are the flash and do
+not reset, while seeing the CURRENT lap again does. Both readers keep the old
+template path as a fallback; for coins that is not optional, because a legible
+coin count is part of the definition of "the HUD is on screen".
+
+### 4d. Where an event happened (engine.py)
+
+Two separate corrections, both visible against the clock on screen.
+
+**Race time, not wall time.** Events are indexed by ms since GO, and the game
+clock is not the same thing — it stops while paused and starts a beat before we
+detect GO. The engine samples the HUD clock ~8x/second and stores the offset, so
+`race = clock + (t - sample)` absorbs a pause without bookkeeping. Frozen frames
+are skipped (the clock stops on each lap report) and samples are judged against
+their SEGMENT's median: a freeze is ~25 consecutive readings that all agree on
+the wrong offset, which outvotes any local window.
+
+**Dated to the evidence, not the conviction.** A debounce is evidence-gathering,
+and stamping an event at the END of it dates it wrong by exactly the gathering
+time — 130 ms for a coin. Lap crossings against the result card went from
++24..+75 ms to within 2 ms on four of six, worst case 42 ms.
+
+### 4e. Pausing, and what a pause costs
+
+Pausing mid-run is legal: the run continues. Detection already existed (an
+icon-only, language-independent controller-hint bar) and is why a 6-minute pause
+does not abort a race — but nothing said so, and an unexplained six-minute hole
+in the ticker reads as a fault. `pause` and `resume` are now events, and the
+resume carries how long it held.
+
+The pause MENU is not worth recording. 2.5 s is kept at each end — you see the
+race stop and start again — and the middle is dropped. The tail cannot be known
+in advance, so it is buffered as JPEG (~4 MB, against the ~90 MB the same frames
+raw would cost) and flushed on resume, and only into the clip it was buffered
+for: a RESTART from that same menu ends the run and cuts the clip, and those
+frames belong to neither side. Measured: 77.3% of a clip was pause menu, now
+2.4%.
+
+### 4f. Is the capture keeping up? (three counters)
+
+Three places can lose a frame and only one of them can make a run wrong.
+`/api/live` reports all three under `capture`:
+
+| counter | what it means |
+|---|---|
+| `captureDropped` | ffmpeg's own real-time buffer overflowed — frames the analyzer never got the chance to see. **The one that matters.** |
+| `analysisDropped` | our queue dropped the oldest because the analyzer was behind. Also matters. |
+| `recDropped` | the encoder queue refused a frame. Shortens the CLIP; costs no data. |
+
+Measured live: idle 0, four parallel analyses running 0, and 0 across two
+complete races (2971 and 2911 frames). Drops do occur in MENU and while reading
+a result screen — the track-name OCR and the card reader do not work
+frame-by-frame, so a missed frame there costs nothing.
+
+Reading ffmpeg's stderr is not optional now that its log level admits warnings:
+an undrained stderr pipe fills and blocks the process writing to it.
+
 ### 5. Exports (export.py)
 Per finished run one self-contained submission document
 (`user_submission.time.livetrial_<ts>_<nn>`): mode, trackId, timeMs, outcome,
@@ -267,7 +348,9 @@ every track resolves to `None` and the corpus comparison reports false regressio
 | Golden templates | `tests\_golden_audit.py` | 42 goldens, 0 failures |
 | Flags | `tests\_flag_self_audit.py` | 110/110 clean, 108/110 washed. One genuinely confusable pair: Nicaragua/El Salvador (close on *both* the whole box and the colour grid). Washed failures: Chad→Romania, Singapore→Indonesia |
 | End-screen stills | `tests\_endscreen_check.py <corpus dir>` | 16/16 re-readable — times AND full loadout recovered from the JPEG |
-| In-race HUD times | `tests\_hudtimes_check.py` | **60/60 lap times and 60/60 ghost deltas** match the result cards across both corpora — the cards predict every value independently, so each recorded run is its own answer key |
+| In-race HUD times | `tests\_hudtimes_check.py` | **38/38 lap times and 36/36 ghost deltas** match the result cards — the cards predict every value independently, so each recorded run is its own answer key |
+| Lap counter | `tests\_lap_counter_check.py` | **40/40 crossings**, none spurious, none missed, scored against the cards' cumulative times |
+| Lap + coin digits | `tests\_lapcoin_check.py` | **35/35** references decode to what the card says — laps 1..7 in both counter families, coins 00..10 including the orange ten |
 | Staff-ghost splits | `tests\test_staffsplits.py` | 8/8 cases (mostly rejections); 5 of 192 database entries recovered so far from recorded races |
 | Card grid | `tests\test_grid.py` | 10/10 structural rules; geometry documented in `config/CARD_GRID.md`, calibrated at `/grid`, scored by `tests\_grid_check.py` |
 | Card names | `tests\test_names.py` | 11/11 logic cases; end to end **27/27** player names match the icon's character; staff ghosts resolve to canonical `Nin★X` |
@@ -280,19 +363,29 @@ every track resolves to `None` and the corpus comparison reports false regressio
 ### What is NOT validated
 
 `coverage_report.py` exists to say this out loud rather than let a green suite
-imply it. As of the last run:
+imply it. It now reports **every required bucket sampled** — 200cc, solo and
+7-lap were all empty until they were driven; see "Coverage earned" below. What
+remains unproven:
 
-- **200cc: one run.** One live 200cc race has been through the pipeline (badge,
-  records lookup and goals board all resolved). One run is not validation.
-- **Solo runs: none.** Zero in either corpus, and the code now asserts that a
-  solo run records NO ghost delta. That assertion has never been exercised.
 - **`lost_track`** (feed dies mid-race) is covered synthetically only — no
   recording of a real unplugged capture card exists.
 - **Flag ids have no ground truth.** The self-audit proves the matcher is
   self-consistent, not that it picked the right country.
 - **Shortcut vs no-shortcut is user-tagged**, never inferred, by design.
-- 50cc/100cc are unseen too, but they carry no records and no competitive
-  meaning — the report marks them minor.
+
+### Coverage earned
+
+Driven live, every value checked against the result card afterwards. These were
+the empty buckets, and they are the reason the reader work below could be
+trusted rather than merely believed.
+
+| | |
+|---|---|
+| 200cc | 7 runs over 6 courses (was 1) |
+| solo | 1 run — and the assertion that a solo race records NO ghost delta ran for the first time, and held |
+| 7 laps, live | GCN Baby Park at 200cc: laps under 8 s, 6/6 lap times, 6/6 deltas, 6/6 crossings |
+| pause mid-race | detected, narrated, and cut from the clip: 22.9 s of pause menu became ~3 s |
+| new-record banner | four times, including once with no ghost |
 
 ## Known limitations
 
@@ -301,8 +394,53 @@ imply it. As of the last run:
 - Ghost (dimmed) icons can hit lookalikes at low margin (marked "?").
 - Ghost user names are free text → best-effort OCR (star normalized; per-frame
   noise like "3AwSer" possible; longest read wins across frames).
-- Live identity quality (1080p-upscaled captures) has not yet been calibrated
-  against user ground truth — check the first finished live runs.
+- Ghost user names are free text, so a per-frame misread is possible; the
+  vote is a medoid across frames, not longest-wins.
 - Yoshi's Island has no course-currency asset in the database → default coin.
-- The capture device is exclusive: watch.py, serve.py and any recorder cannot
-  share the device/port simultaneously.
+- The capture device is exclusive — one program at a time. To stream AND
+  analyse, see "Running alongside OBS" below.
+
+
+## Running alongside OBS
+
+The capture device can only be opened by one program, so LiveTrial and OBS
+cannot both take the card. Give it to OBS and let LiveTrial read what OBS
+produces:
+
+```
+Switch --HDMI--> capture card
+                      |
+                      v
+                     OBS  <-- owns the card, streams the clean signal
+                      |
+                      +--> OBS Virtual Camera --> LiveTrial (analysis)
+                      |                                |
+                      +--< Browser Source <------------+   (the overlay, over HTTP)
+```
+
+    ..\.venv\Scripts\python.exe livetrial\watch.py --dshow-name "OBS Virtual Camera"
+
+Set the Virtual Camera's **Output Type** to the game capture SOURCE, not
+Program. On Program it sends the whole scene — overlay included — and LiveTrial
+then analyses frames with its own overlay drawn over the HUD it needs.
+
+Add the overlay in OBS as a **Browser Source**, `http://127.0.0.1:8777/overlay`,
+1920x1080, with **"Shutdown source when not visible" OFF** — that setting
+freezes the clock the moment you switch scenes. Query params: `?scale=1.4`,
+`?pos=tl|tr|bl|br`.
+
+**Measured, because the detour could have cost image quality** — the icon
+matcher is sensitive enough that CRF 23 once turned a Toad into a Wiggler. It
+does not. Identity confidence on a result card read through the virtual camera,
+against the same fields read straight off the card:
+
+| field | direct | via OBS |
+|---|---|---|
+| character | 0.861 - 0.911 | 0.913 |
+| kart | 0.810 - 0.932 | 0.925 |
+| wheels | 0.849 - 0.936 | 0.962 |
+| glider | 0.882 - 0.936 | 0.938 |
+| flag | 0.873 - 0.924 | 0.940 |
+
+Every field through OBS lands above 0.91, where the direct reads started at
+0.81 — comfortably clear of the ~0.75 band where a wrong variant can win.

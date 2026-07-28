@@ -149,3 +149,47 @@ The rule this leaves: anything that judges a reader must consume the reader, not
 resemble it. The segment table and digit patterns reach the calibrator over an
 API for exactly that reason, and the check reads the events the engine wrote.
 
+
+
+---
+
+## The counters got the same treatment (2026-07-29)
+
+The clock and the delta were placed by hand here because it beat any threshold
+search. The lap and coin counters had never been, and both were still whole-image
+correlation. `config/lap_grid.json` and `config/coins_grid.json` now exist,
+placed at the same page (targets **lap counter** and **coins**), and
+`hudcounters.py` reads them. See README 4c.
+
+Two things that were learned placing them, and would cost time to rediscover:
+
+**These counters draw '1' in the CENTRE**, where the clock draws it on the
+right. `detection.sevenSegment` already shipped the two central verticals and no
+digit used them, so the calibrator never received them — they could not be drawn
+or nudged. A field opts in through a `digits` override in its own grid, and the
+comparison runs only over the segments that field's model uses. Counting the
+centred pair against the clock would let one stray lit pixel push a good read
+past the reject distance.
+
+**The templates are ~77% transparent**, and `Template.corr` already masks on
+alpha, so the "whole box" it compares is really its 23% of HUD. A first attempt
+at a coin-counter-style diff region built the mask over raw RGB and let the
+meaningless bytes under alpha=0 dominate — 74% of the "discriminating" pixels
+for the 3-lap family were that, and it scored 33/40 against the shipped 37/40.
+Intersecting the alpha masks to fix it leaves nothing: only lit strokes are
+opaque, so a pixel lit in "5" is transparent in "6". NCC across digits cannot
+work here at all. What does work is the construction `_build_lap_denominator`
+already used for 3-vs-7 — brightness of the strokes only one digit lights,
+against ON and OFF references.
+
+## And a rule that keeps proving itself
+
+Section 6 of this file says anything judging a reader must CONSUME the reader,
+not resemble it. Two more instances, both mine:
+
+- `_lap_counter_check.py` re-implemented the engine's advance loop and forgot to
+  advance its own lap counter, scoring the shipped rule at 7/52. It now imports
+  `Analyzer._debounced` and drives a real `RunProcessor`.
+- The same harness compared fire times against the card while the fires were in
+  WALL time and the card is in RACE time, scoring every clip "wrong" by ~1.7 s.
+  Both columns now convert through `engine.race_at`.
