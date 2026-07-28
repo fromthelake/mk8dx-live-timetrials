@@ -85,12 +85,23 @@ async function tick() {
     ? `<span class="lap">Lap <b>${cur.lap}</b>/${cur.lapCount || "?"}</span>
        <span class="lap">🪙 ${cur.coins ?? 0}</span>
        <span class="lap">🍄 ${cur.mushrooms ?? 0}</span>` : "";
-  // gap to the ghost: sign comes from the in-race delta the engine reads at
-  // each lap; the ticker carries it as the most recent delta line
-  const d = (s.ticker || []).find(x => /Lap \d/.test(x.msg || ""));
+  // Gap to the ghost — the number a viewer actually wants. It was searched for
+  // and then thrown away: the element was cleared unconditionally, so the
+  // ahead/behind styling below it had never once been used. The engine reports
+  // the gap at every lap crossing and the ticker carries it structured, so
+  // take the newest lapReport that has one.
+  const dg = el("delta");
+  const rep = (s.ticker || []).find(x => x.kind === "lapReport" && x.data
+                                    && x.data.deltaMs != null);
+  if (rep && s.state === "RACING" && cur.lap) {
+    dg.textContent = fmtD(rep.data.deltaMs);
+    dg.className = "delta " + (rep.data.deltaMs < 0 ? "ahead" : "behind");
+  } else {
+    dg.textContent = "";          // solo runs have none, and neither does a
+    dg.className = "delta";       // finished run whose ticker still holds one
+  }
   const pbk = `${ctx.track}|${ctx.cc}|nsc`;
   el("pb").textContent = PB[pbk] != null ? `PB ${fmt(PB[pbk])}` : "";
-  el("delta").textContent = "";
 }
 tick(); setInterval(tick, 250);
 </script>
