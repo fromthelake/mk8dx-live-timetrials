@@ -258,19 +258,19 @@ every track resolves to `None` and the corpus comparison reports false regressio
 
 | Suite | Command | Result |
 |---|---|---|
-| Temporal state machine | `tests\test_temporal.py` | 31/31 synthetic cases; abort paths exercised: `menu_gate` `restart` `countdown_vanished` `hud_lost` `lost_track` `result_skipped` |
+| Temporal state machine | `tests\test_temporal.py` | 33/33 synthetic cases; abort paths exercised: `menu_gate` `restart` `countdown_vanished` `hud_lost` `lost_track` `result_skipped` |
 | Session corpus (18 clips) | `tests\replay_corpus.py --compare runs\_corpus_base runs\_corpus_new` | all invariants hold |
 | Capture-card corpus (9 clips) | same, vs `runs\_cc_base` | 13 runs: 10 finished (10/10 lap-sum exact), 3 aborted, 2 noise clips → 0 runs |
 | Result-screen scenarios | `tests\test_scenarios.py` | 12/12 cells (3/7 lap × win/lose/solo × slot offsets) |
-| Identity self-audit | `tests\_identity_self_audit.py` | characters 79/79, tires 22/22, gliders 62/62, bodies 245/254 clean; 0 cross-base misranks |
+| Identity self-audit | `tests\_identity_self_audit.py` | characters 79/79, tires 22/22, gliders 62/62, bodies 245/254 clean; **0 cross-base misranks** — the 9 body "misses" are same-base colour variants, which production never has to choose between |
 | Identity vs frames | `tests\_id_scorer.py` | player 48/48, ghost parts 24/24 |
 | Golden templates | `tests\_golden_audit.py` | 42 goldens, 0 failures |
 | Flags | `tests\_flag_self_audit.py` | 110/110 clean, 108/110 washed. One genuinely confusable pair: Nicaragua/El Salvador (close on *both* the whole box and the colour grid). Washed failures: Chad→Romania, Singapore→Indonesia |
 | End-screen stills | `tests\_endscreen_check.py <corpus dir>` | 16/16 re-readable — times AND full loadout recovered from the JPEG |
 | In-race HUD times | `tests\_hudtimes_check.py` | **60/60 lap times and 60/60 ghost deltas** match the result cards across both corpora — the cards predict every value independently, so each recorded run is its own answer key |
-| Staff-ghost splits | `tests	est_staffsplits.py` | 8/8 cases (mostly rejections); 5 of 192 database entries recovered so far from recorded races |
-| Card grid | `tests\test_grid.py` | 9/9 structural rules; geometry documented in `config/CARD_GRID.md`, calibrated at `/grid`, scored by `tests\_grid_check.py` |
-| Card names | `tests\test_names.py` | 10/10 logic cases; end to end **27/27** player names match the icon's character; staff ghosts resolve to canonical `Nin★X` |
+| Staff-ghost splits | `tests\test_staffsplits.py` | 8/8 cases (mostly rejections); 5 of 192 database entries recovered so far from recorded races |
+| Card grid | `tests\test_grid.py` | 10/10 structural rules; geometry documented in `config/CARD_GRID.md`, calibrated at `/grid`, scored by `tests\_grid_check.py` |
+| Card names | `tests\test_names.py` | 11/11 logic cases; end to end **27/27** player names match the icon's character; staff ghosts resolve to canonical `Nin★X` |
 | Storage & retention | `tests\test_storage.py` | 10/10 cases |
 | Size model vs reality | `tests\_storage_estimate_check.py` | duration median −4%, whole library +22% (conservative) |
 | Dashboard views | `tests\dashboard_render_check.js` (needs a server) | every view, both languages, no `undefined`/`NaN`; positive checks on category toggle, WR combo, analytics, goals, recap, rival restore |
@@ -282,8 +282,10 @@ every track resolves to `None` and the corpus comparison reports false regressio
 `coverage_report.py` exists to say this out loud rather than let a green suite
 imply it. As of the last run:
 
-- **200cc has never been seen.** Zero runs in either corpus. Every 200cc number
-  the tool produces is untested. Capture a 200cc run before trusting it.
+- **200cc: one run.** One live 200cc race has been through the pipeline (badge,
+  records lookup and goals board all resolved). One run is not validation.
+- **Solo runs: none.** Zero in either corpus, and the code now asserts that a
+  solo run records NO ghost delta. That assertion has never been exercised.
 - **`lost_track`** (feed dies mid-race) is covered synthetically only — no
   recording of a real unplugged capture card exists.
 - **Flag ids have no ground truth.** The self-audit proves the matcher is
