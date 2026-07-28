@@ -203,9 +203,18 @@ function decode(m) {
       if (n && lit / n >= (G.areaFrac ?? 0.40)) on.add(k);
     }
     let best = "?", bd = 99, second = 99;
-    for (const d in DIGITS) {
+    /* per-field glyph model: the lap and coin counters draw '1' CENTERED,
+       the clock draws it on the right. The two central verticals were already
+       in the segment set and used by no digit, so the override only turns
+       them on. G.digits merges over detection.sevenSegment. */
+    const DIG = G.digits ? { ...DIGITS, ...G.digits } : DIGITS;
+    /* compare only over the segments this field's model USES. The two centred
+       verticals mean nothing to the clock, and counting them there would let a
+       single stray lit pixel push a good read over the reject distance. */
+    const USED = new Set([].concat(...Object.values(DIG)));
+    for (const d in DIG) {
       let dist = 0;
-      for (const k in SEGS) if (on.has(k) !== DIGITS[d].includes(k)) dist++;
+      for (const k of USED) if (on.has(k) !== DIG[d].includes(k)) dist++;
       if (dist < bd) { best = d; second = bd; bd = dist; } else if (dist < second) second = dist;
     }
     return (bd > 1 || second - bd < 1) ? { d: "?", dist: 9 } : { d: best, dist: bd };

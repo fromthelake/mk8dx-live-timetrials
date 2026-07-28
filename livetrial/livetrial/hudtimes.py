@@ -130,6 +130,18 @@ SEG7 = {
     "middle_bottom_edge": (36.5, 86.5, "h"),
 }
 
+# The clock and the delta draw '1' on the RIGHT (right_middle + right_bottom),
+# but the lap and coin counters draw it CENTRED — user observation, visible on
+# the reference frames. These two verticals give those fields somewhere to read
+# it. No other digit lights them, in any field, so adding them to the model
+# cannot change how anything else decodes: a grid opts in by naming them in its
+# own `digits` override, and the seven above stay exactly as they were.
+SEG_CENTRE = {
+    "middle_middle":      (36.5, 28.5, "v"),
+    "middle_bottom":      (36.5, 68.5, "v"),
+}
+SEG_ALL = {**SEG7, **SEG_CENTRE}
+
 _CFG_PATH = Path(__file__).resolve().parents[1] / "config" / "delta_grid.json"
 _CFG: dict = {}
 
@@ -175,13 +187,25 @@ def reload_grid() -> dict:
 
 
 def _delta_digit(gray, col: dict, dx: float, dy: float):
-    """Decode one glyph with the DELTA's own geometry.
+    """Decode one glyph with the DELTA's own geometry — see decode_glyph."""
+    return decode_glyph(gray, grid(), col, dx, dy)
 
-    Returns (digit, mismatch, confidence). Unlike clock._digit_at this takes the
-    lean per column and the shared per-segment offsets, so the sample boxes
-    follow the cell instead of assuming the clock's upright grid.
+
+def decode_glyph(gray, g: dict, col: dict, dx: float, dy: float,
+                 segs: dict | None = None, digits: dict | None = None):
+    """Decode one 7-segment glyph against a calibrated grid.
+
+    Returns (digit, mismatch, confidence). Takes the lean per column and the
+    shared per-segment offsets, so the sample boxes follow the cell instead of
+    assuming an upright grid.
+
+    `segs`/`digits` default to the seven-segment model the clock and the delta
+    use. The lap and coin counters pass their own, because they draw '1' in the
+    CENTRE while the clock draws it on the right — a per-field model, carried by
+    the grid, rather than a second copy of this function.
     """
-    g = grid()
+    segs = segs or SEG7
+    digits = digits or C.DIGITS
     gy0, gy1 = g["glyphRows"]
     sx, sy = g["glyphW"] / 65.0, (gy1 - gy0) / 95.0
     offs = g.get("segOffsets") or {}
@@ -192,7 +216,7 @@ def _delta_digit(gray, col: dict, dx: float, dy: float):
     on, conf = set(), 0.0
     lo, hi = np.percentile(gray, 10), np.percentile(gray, 90)
     span = max(20.0, hi - lo)
-    for name, (bcx, bcy, orient) in SEG7.items():
+    for name, (bcx, bcy, orient) in segs.items():
         odx, ody = offs.get(name, (0, 0))
         cy = gy0 + bcy * sy + dy + ody
         # x is measured at the BOTTOM row, so the box slides by `tilt` for every
@@ -217,8 +241,13 @@ def _delta_digit(gray, col: dict, dx: float, dy: float):
         if frac >= afrac:
             on.add(name)
     best, bestd, second = None, 10, 10
-    for d, pat in C.DIGITS.items():
-        dist = len(on ^ pat)
+    # compare only over the segments this field's model USES: the two centred
+    # verticals mean nothing to the clock, and counting them there would let a
+    # stray lit pixel push a good read over the reject distance
+    used = set().union(*digits.values()) if digits else set()
+    on &= used
+    for d, pat in digits.items():
+        dist = len(on ^ set(pat))
         if dist < bestd:
             best, bestd, second = d, dist, bestd
         elif dist < second:

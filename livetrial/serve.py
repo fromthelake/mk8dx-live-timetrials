@@ -849,9 +849,13 @@ def _delta_segments() -> dict:
     except Exception:
         return {"segs": {}, "digits": {}}
     from livetrial import hudtimes as _h
-    # the SEVEN the digit patterns actually use, as (centre_x, centre_y,
-    # orientation) in the canonical cell — not the nine boxes the database ships
-    return {"segs": {k: list(v) for k, v in _h.SEG7.items()},
+    # The seven the digit patterns use, as (centre_x, centre_y, orientation) in
+    # the canonical cell — not the nine boxes the database ships — PLUS the two
+    # centred verticals, because the lap and coin counters draw '1' in the
+    # middle while the clock draws it on the right. A field opts in through its
+    # own grid `digits` override; no digit anywhere lights them otherwise, so
+    # sending them changes nothing for the clock or the delta.
+    return {"segs": {k: list(v) for k, v in _h.SEG_ALL.items()},
             "digits": {d: sorted(p) for d, p in _c.DIGITS.items()}}
 
 
