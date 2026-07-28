@@ -32,6 +32,14 @@ MUSH = [f"{T}hud_items_mushrooms_{i}" for i in (3, 2, 1)]
 # genuine quit-to-menu (pause overlay replaced by a cup/menu screen) still
 # aborts promptly once the hold lapses.
 PAUSE_HOLD_MS = 1500
+# How often to read the race clock off the HUD to anchor the event timeline.
+# In MILLISECONDS, not frames: the production path feeds `fno` as ms
+# (RunProcessor: "Analyzer fps=1000 -> fno==ms"), so a frame-count modulo here
+# sampled at whatever rate fps rounding happened to produce — 983 samples on
+# one clip and none on the next. The offset barely moves between samples, and
+# read_clock costs ~9.4 ms of a 33 ms frame budget, so ~8/s is both plenty and
+# affordable.
+CLOCK_SAMPLE_MS = 120
 
 # A run that has lost the HUD and shows NO menu evidence is kept alive (a dark
 # track section must never end a live race). This is the stop-loss for the case
@@ -74,22 +82,52 @@ def fmt_t(ms):
 
 
 def _stamp_race_time(run: dict) -> None:
-    """Give every event a `race` offset: its `t` minus the pause time before it.
+    """Give every event a `race` offset: where it sits on the GAME clock.
 
-    `t` is wall-ms since GO, and the game clock is not — it stops while paused.
-    Anything that lines events up against the RESULT CARD (which is pure race
-    time) mixes the two: after a 6-minute pause every coin and mushroom landed
-    past the end of a 79-second run, so the timeline drew them off the chart
-    and the per-lap attribution put them all in the last lap. Without a pause
-    the two agree, which is why this held for a year of footage.
+    `t` is wall-ms since GO, and the game clock is not the same thing — it
+    stops while paused, and it starts a beat before we detect GO. Anything
+    that lines events up against the RESULT CARD (pure race time) mixes the
+    two: after a 6-minute pause every coin landed past the end of a 79-second
+    run, so the timeline drew them off the chart and the per-lap attribution
+    put them all in the last lap.
+
+    Preferred source is the clock ON SCREEN, sampled during the race: the
+    offset between wall time and the game clock is constant between samples,
+    so `race = clock + (t - t_of_that_sample)` is exact to the frame, absorbs
+    a pause without bookkeeping, and removes the ~100 ms GO-detection lag that
+    the subtraction below cannot see. A single misread digit would poison a
+    whole span, so samples more than 400 ms off their neighbourhood median are
+    dropped before use.
+
+    Fallback, for runs recorded before the sampling existed or where the clock
+    was never readable: `t` minus the pause ahead of it.
 
     `t` is left alone — it is what the recording is indexed by."""
+    events = run.get("events") or []
     paused = 0
-    for e in run.get("events") or []:
+    for e in events:
         if e.get("type") == "resume":
             paused += int(e.get("heldMs") or 0)
         e["race"] = max(0, int(e.get("t") or 0) - paused)
     run["pausedMs"] = paused
+
+    samples = [(int(a), int(b)) for a, b in (run.pop("_clockSamples", None) or [])]
+    if len(samples) < 3:
+        return
+    samples.sort()
+    offs = [t - c for t, c in samples]
+    keep = []
+    for i, (s, off) in enumerate(zip(samples, offs)):
+        near = sorted(offs[max(0, i - 4):i + 5])
+        if abs(off - near[len(near) // 2]) <= 400:
+            keep.append((s[0], s[1]))
+    if len(keep) < 3:
+        return
+    for e in events:
+        t = int(e.get("t") or 0)
+        st, sc = min(keep, key=lambda s: abs(s[0] - t))
+        e["race"] = max(0, sc + (t - st))
+    run["raceClockSamples"] = len(keep)
 
 
 class Analyzer:
@@ -107,6 +145,8 @@ class Analyzer:
         # pause hysteresis: wall-ms until which the run is still treated as
         # paused after the last confident pause-hint frame (see _racing_frame).
         self.pause_hold_until = None
+        # rate limit for the race-clock sampling (ms of the pipeline clock)
+        self._clock_sample_ms = -10 ** 9
         # wall-ms the current pause began, so resuming can report its length.
         # A pause is invisible in the game clock but not in the recording, and
         # a 6-minute hole in the ticker with no explanation reads as a fault.
@@ -577,6 +617,28 @@ class Analyzer:
                 self.pause_hold_until = ms + PAUSE_HOLD_MS
                 return
             paused = self.pause_hold_until is not None and ms <= self.pause_hold_until
+
+        # -- 2b. anchor the event timeline to the clock ON SCREEN -----------
+        # Wall time and the game clock run at the same RATE, so one sample
+        # every CLOCK_SAMPLE_EVERY frames pins the offset and wall time
+        # interpolates the gaps exactly. Sampling every frame would cost
+        # ~9.4 ms of a 33 ms budget for no accuracy at all.
+        #
+        # Two frames must never be sampled: a paused one (the HUD is covered —
+        # handled by the early return above) and one inside a lap report, where
+        # the clock FREEZES on the lap time. That test comes from hudtimes,
+        # which is what freezes on it; 0.13 ms, so it is cheap enough to run
+        # only on the frames we were going to decode anyway.
+        if hud_alive and not paused and ms - self._clock_sample_ms >= CLOCK_SAMPLE_MS \
+                and not hudtimes.clock_is_lap_time(frame, is_rgb=True):
+            self._clock_sample_ms = ms
+            from .clock import read_clock
+            from .results import time_to_ms
+            txt = read_clock(frame)
+            v = time_to_ms(txt) if txt else None
+            # a race clock is minutes, not hours; anything else is a misread
+            if v is not None and 0 < v < 1_800_000:
+                r.setdefault("_clockSamples", []).append([rel, v])
 
         # finish gate: a result screen can ONLY exist once the in-race HUD is
         # gone, so the whole finish block (sidebar + banners) is checked only
