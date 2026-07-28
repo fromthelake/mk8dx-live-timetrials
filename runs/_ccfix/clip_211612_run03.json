@@ -1,0 +1,159 @@
+{
+ "clip": "clip_211612_run03.mp4",
+ "path": "C:\\Ai\\LiveTrial\\livetrial\\runs\\live_20260728_192059\\clip_211612_run03.mp4",
+ "frames": 4317,
+ "runs": [
+  {
+   "run": 1,
+   "cc": "200",
+   "mode": "solo",
+   "track": "track.twisted_mansion",
+   "trackRatio": 1.0,
+   "lapCount": 3,
+   "aborted": false,
+   "reason": null,
+   "armedAtMs": 15000,
+   "goAtMs": 18100,
+   "endMs": 139366,
+   "player": {
+    "totalMs": 114826,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     45447,
+     35897,
+     33482
+    ]
+   },
+   "ghost": null,
+   "eventCounts": {
+    "go": 1,
+    "coin": 12,
+    "lap": 2,
+    "lapTime": 2,
+    "mushroom_use_3to2": 1,
+    "mushrooms": 2,
+    "mushroom_use_2to1": 1,
+    "banner_new_record": 1,
+    "finish": 1
+   },
+   "events": [
+    [
+     "go",
+     0
+    ],
+    [
+     "coin",
+     16300
+    ],
+    [
+     "coin",
+     28500
+    ],
+    [
+     "coin",
+     37400
+    ],
+    [
+     "coin",
+     44800
+    ],
+    [
+     "lap",
+     46600
+    ],
+    [
+     "coin",
+     50833
+    ],
+    [
+     "coin",
+     51200
+    ],
+    [
+     "lapTime",
+     52400
+    ],
+    [
+     "coin",
+     55000
+    ],
+    [
+     "coin",
+     55200
+    ],
+    [
+     "coin",
+     65700
+    ],
+    [
+     "coin",
+     69366
+    ],
+    [
+     "coin",
+     73600
+    ],
+    [
+     "mushroom_use_3to2",
+     76633
+    ],
+    [
+     "mushrooms",
+     76433
+    ],
+    [
+     "mushroom_use_2to1",
+     79000
+    ],
+    [
+     "mushrooms",
+     79000
+    ],
+    [
+     "lap",
+     81366
+    ],
+    [
+     "lapTime",
+     87233
+    ],
+    [
+     "coin",
+     106833
+    ],
+    [
+     "banner_new_record",
+     117633
+    ],
+    [
+     "finish",
+     121266
+    ]
+   ],
+   "hudTimes": [
+    {
+     "type": "lapTime",
+     "lap": 1,
+     "text": "0:45.447",
+     "ms": null
+    },
+    {
+     "type": "lapTime",
+     "lap": 2,
+     "text": "0:35.897",
+     "ms": null
+    }
+   ],
+   "identity": {
+    "player": {
+     "character": "character.ludwig",
+     "kart": "body.streetle",
+     "wheel": "tire.azure_roller",
+     "glider": "glider.paper_glider",
+     "flag": "country.nl",
+     "name": "Ludwig"
+    }
+   }
+  }
+ ]
+}

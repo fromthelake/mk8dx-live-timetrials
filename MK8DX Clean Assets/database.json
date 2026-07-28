@@ -34308,7 +34308,44 @@
             "path": "images/hud/templates/004_menu_hint_cc_toggle.png",
             "width": 219,
             "height": 33,
-            "hasAlpha": true
+            "hasAlpha": true,
+            "byLanguage": {
+              "en": {
+                "assetId": "asset.hud_template.menu_hint_cc_toggle.en",
+                "path": "images/hud/templates/004_menu_hint_cc_toggle.png",
+                "width": 219,
+                "height": 33,
+                "hasAlpha": true,
+                "anchor": {
+                  "x": 1025,
+                  "y": 32,
+                  "w": 219,
+                  "h": 33
+                },
+                "source": {
+                  "note": "the original single-language cutout, unchanged"
+                }
+              },
+              "nl": {
+                "assetId": "asset.hud_template.menu_hint_cc_toggle.nl",
+                "path": "images/hud/templates/nl/004_menu_hint_cc_toggle.png",
+                "width": 235,
+                "height": 35,
+                "hasAlpha": true,
+                "anchor": {
+                  "x": 1011,
+                  "y": 32,
+                  "w": 235,
+                  "h": 35
+                },
+                "source": {
+                  "video": "2026-07-21 14-30-53.mp4",
+                  "frame": 0,
+                  "timeMs": 0,
+                  "note": "Dutch renders \"150 cc\" with a space, 14 px wider than \"150cc\"; the hint bar is RIGHT-aligned so the extra width grows leftward — same right edge (1244 vs 1243), different left edge"
+                }
+              }
+            }
           }
         },
         "anchor": {

@@ -1,0 +1,184 @@
+{
+ "clip": "clip_001005_run01.mp4",
+ "path": "C:\\Ai\\LiveTrial\\livetrial\\runs\\live_20260729_000625\\clip_001005_run01.mp4",
+ "frames": 3655,
+ "runs": [
+  {
+   "run": 1,
+   "cc": null,
+   "mode": "ghost",
+   "track": "track.mario_kart_stadium",
+   "trackRatio": 1.0,
+   "lapCount": 3,
+   "aborted": false,
+   "reason": null,
+   "armedAtMs": 14999,
+   "goAtMs": 18099,
+   "endMs": 117599,
+   "player": {
+    "totalMs": 99193,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     33768,
+     34472,
+     30953
+    ]
+   },
+   "ghost": {
+    "totalMs": 81984,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     28960,
+     26813,
+     26211
+    ]
+   },
+   "eventCounts": {
+    "go": 1,
+    "coin": 9,
+    "mushroom_use_3to2": 1,
+    "mushrooms": 2,
+    "lap": 2,
+    "lapTime": 2,
+    "delta": 2,
+    "mushroom_use_2to1": 1,
+    "banner_lost": 1,
+    "finish": 1
+   },
+   "events": [
+    [
+     "go",
+     0
+    ],
+    [
+     "coin",
+     11167
+    ],
+    [
+     "coin",
+     21800
+    ],
+    [
+     "coin",
+     22200
+    ],
+    [
+     "mushroom_use_3to2",
+     30467
+    ],
+    [
+     "mushrooms",
+     30300
+    ],
+    [
+     "lap",
+     32500
+    ],
+    [
+     "coin",
+     34667
+    ],
+    [
+     "lapTime",
+     37034
+    ],
+    [
+     "delta",
+     37034
+    ],
+    [
+     "coin",
+     39567
+    ],
+    [
+     "coin",
+     44834
+    ],
+    [
+     "coin",
+     61034
+    ],
+    [
+     "coin",
+     63367
+    ],
+    [
+     "lap",
+     66000
+    ],
+    [
+     "lapTime",
+     70400
+    ],
+    [
+     "delta",
+     70400
+    ],
+    [
+     "coin",
+     75334
+    ],
+    [
+     "mushroom_use_2to1",
+     90667
+    ],
+    [
+     "mushrooms",
+     90634
+    ],
+    [
+     "banner_lost",
+     96800
+    ],
+    [
+     "finish",
+     99500
+    ]
+   ],
+   "hudTimes": [
+    {
+     "type": "lapTime",
+     "lap": 1,
+     "text": "0:33.768",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 1,
+     "text": "+0:04.808",
+     "ms": 4808
+    },
+    {
+     "type": "lapTime",
+     "lap": 2,
+     "text": "0:34.472",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 2,
+     "text": "+0:12.467",
+     "ms": 12467
+    }
+   ],
+   "identity": {
+    "player": {
+     "character": "character.donkey_kong",
+     "kart": "body.bounder",
+     "wheel": "tire.funky_monster",
+     "glider": "glider.hylian_kite",
+     "flag": "country.nl",
+     "name": "Donkey Kong"
+    },
+    "ghost": {
+     "character": "character.gold_mario",
+     "kart": "body.gold_kart",
+     "wheel": "tire.gold_wheels",
+     "glider": "glider.gold_glider",
+     "flag": "country.de",
+     "name": "Nin\u2605Sophia"
+    }
+   }
+  }
+ ]
+}

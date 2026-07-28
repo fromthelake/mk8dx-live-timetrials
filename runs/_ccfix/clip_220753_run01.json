@@ -1,0 +1,218 @@
+{
+ "clip": "clip_220753_run01.mp4",
+ "path": "C:\\Ai\\LiveTrial\\livetrial\\runs\\live_20260728_220301\\clip_220753_run01.mp4",
+ "frames": 3701,
+ "runs": [
+  {
+   "run": 1,
+   "cc": null,
+   "mode": null,
+   "track": "track.snes_rainbow_road",
+   "trackRatio": 1.0,
+   "lapCount": 3,
+   "aborted": false,
+   "reason": null,
+   "armedAtMs": 15000,
+   "goAtMs": 18100,
+   "endMs": 117233,
+   "player": {
+    "totalMs": 94220,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     34761,
+     30044,
+     29415
+    ]
+   },
+   "ghost": {
+    "totalMs": 72762,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     25385,
+     23761,
+     23616
+    ]
+   },
+   "eventCounts": {
+    "go": 1,
+    "coin": 15,
+    "mushroom_use_3to2": 1,
+    "mushrooms": 2,
+    "lap": 2,
+    "lapTime": 2,
+    "delta": 2,
+    "mushroom_use_2to1": 1,
+    "mushroom_use_1to0_ring_exit": 1,
+    "banner_lost": 1,
+    "banner_new_record": 1,
+    "finish": 1
+   },
+   "events": [
+    [
+     "go",
+     0
+    ],
+    [
+     "coin",
+     8366
+    ],
+    [
+     "coin",
+     9000
+    ],
+    [
+     "coin",
+     9800
+    ],
+    [
+     "coin",
+     17366
+    ],
+    [
+     "coin",
+     21366
+    ],
+    [
+     "coin",
+     26333
+    ],
+    [
+     "mushroom_use_3to2",
+     27233
+    ],
+    [
+     "mushrooms",
+     27066
+    ],
+    [
+     "coin",
+     32366
+    ],
+    [
+     "lap",
+     33866
+    ],
+    [
+     "lapTime",
+     38500
+    ],
+    [
+     "delta",
+     38500
+    ],
+    [
+     "coin",
+     41366
+    ],
+    [
+     "coin",
+     52166
+    ],
+    [
+     "coin",
+     56466
+    ],
+    [
+     "coin",
+     56633
+    ],
+    [
+     "lap",
+     63466
+    ],
+    [
+     "mushrooms",
+     65000
+    ],
+    [
+     "mushroom_use_2to1",
+     65300
+    ],
+    [
+     "lapTime",
+     67866
+    ],
+    [
+     "delta",
+     67866
+    ],
+    [
+     "coin",
+     70133
+    ],
+    [
+     "coin",
+     77966
+    ],
+    [
+     "coin",
+     80666
+    ],
+    [
+     "mushroom_use_1to0_ring_exit",
+     86966
+    ],
+    [
+     "coin",
+     88833
+    ],
+    [
+     "banner_lost",
+     92633
+    ],
+    [
+     "banner_new_record",
+     95566
+    ],
+    [
+     "finish",
+     99133
+    ]
+   ],
+   "hudTimes": [
+    {
+     "type": "lapTime",
+     "lap": 1,
+     "text": "0:34.761",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 1,
+     "text": "+0:09.376",
+     "ms": 9376
+    },
+    {
+     "type": "lapTime",
+     "lap": 2,
+     "text": "0:30.044",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 2,
+     "text": "+0:15.659",
+     "ms": 15659
+    }
+   ],
+   "identity": {
+    "player": {
+     "character": "character.donkey_kong",
+     "kart": "body.bounder",
+     "wheel": "tire.funky_monster",
+     "glider": "glider.hylian_kite",
+     "flag": "country.nl",
+     "name": "Donkey Kong"
+    },
+    "ghost": {
+     "character": "character.tanooki_mario",
+     "kart": "body_variant.gla.006_red",
+     "wheel": "tire.gla_wheels",
+     "glider": "glider.parachute",
+     "flag": "country.us",
+     "name": "Nin\u2605Marie"
+    }
+   }
+  }
+ ]
+}

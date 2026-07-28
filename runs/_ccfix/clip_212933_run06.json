@@ -1,0 +1,181 @@
+{
+ "clip": "clip_212933_run06.mp4",
+ "path": "C:\\Ai\\LiveTrial\\livetrial\\runs\\live_20260728_192059\\clip_212933_run06.mp4",
+ "frames": 3196,
+ "runs": [
+  {
+   "run": 1,
+   "cc": null,
+   "mode": null,
+   "track": "track.n64_rainbow_road",
+   "trackRatio": 1.0,
+   "lapCount": 3,
+   "aborted": false,
+   "reason": null,
+   "armedAtMs": 14999,
+   "goAtMs": 18099,
+   "endMs": 102599,
+   "player": {
+    "totalMs": 79441,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     22796,
+     29420,
+     27225
+    ]
+   },
+   "ghost": {
+    "totalMs": 68128,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     21633,
+     22200,
+     24295
+    ]
+   },
+   "eventCounts": {
+    "go": 1,
+    "coin": 7,
+    "mushrooms": 2,
+    "mushroom_use_3to2": 1,
+    "lap": 2,
+    "lapTime": 2,
+    "delta": 2,
+    "mushroom_use_2to1": 1,
+    "banner_lost": 1,
+    "banner_new_record": 1,
+    "finish": 1
+   },
+   "events": [
+    [
+     "go",
+     0
+    ],
+    [
+     "coin",
+     16034
+    ],
+    [
+     "coin",
+     17034
+    ],
+    [
+     "mushrooms",
+     18667
+    ],
+    [
+     "mushroom_use_3to2",
+     18867
+    ],
+    [
+     "lap",
+     21767
+    ],
+    [
+     "lapTime",
+     27934
+    ],
+    [
+     "delta",
+     27934
+    ],
+    [
+     "coin",
+     28367
+    ],
+    [
+     "coin",
+     28900
+    ],
+    [
+     "coin",
+     34267
+    ],
+    [
+     "lap",
+     50367
+    ],
+    [
+     "coin",
+     51600
+    ],
+    [
+     "lapTime",
+     56767
+    ],
+    [
+     "delta",
+     56767
+    ],
+    [
+     "coin",
+     71500
+    ],
+    [
+     "mushroom_use_2to1",
+     72934
+    ],
+    [
+     "mushrooms",
+     72900
+    ],
+    [
+     "banner_lost",
+     77600
+    ],
+    [
+     "banner_new_record",
+     80400
+    ],
+    [
+     "finish",
+     84500
+    ]
+   ],
+   "hudTimes": [
+    {
+     "type": "lapTime",
+     "lap": 1,
+     "text": "0:22.796",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 1,
+     "text": "+0:01.163",
+     "ms": 1163
+    },
+    {
+     "type": "lapTime",
+     "lap": 2,
+     "text": "0:29.420",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 2,
+     "text": "+0:08.383",
+     "ms": 8383
+    }
+   ],
+   "identity": {
+    "player": {
+     "character": "character.donkey_kong",
+     "kart": "body.bounder",
+     "wheel": "tire.funky_monster",
+     "glider": "glider.hylian_kite",
+     "flag": "country.nl",
+     "name": "Donkey Kong"
+    },
+    "ghost": {
+     "character": "character.mario",
+     "kart": "body.tri_speeder",
+     "wheel": "tire.monster",
+     "glider": "glider.super_glider",
+     "flag": "country.fr",
+     "name": "Nin Fausti"
+    }
+   }
+  }
+ ]
+}

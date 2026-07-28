@@ -1,0 +1,295 @@
+{
+ "clip": "clip_210745_run01.mp4",
+ "path": "C:\\Ai\\LiveTrial\\livetrial\\runs\\live_20260728_192059\\clip_210745_run01.mp4",
+ "frames": 2633,
+ "runs": [
+  {
+   "run": 1,
+   "cc": null,
+   "mode": null,
+   "track": "track.gcn_baby_park",
+   "trackRatio": 1.0,
+   "lapCount": 7,
+   "aborted": false,
+   "reason": null,
+   "armedAtMs": 15000,
+   "goAtMs": 18166,
+   "endMs": 80566,
+   "player": {
+    "totalMs": 60919,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     11785,
+     8253,
+     7861,
+     8862,
+     9465,
+     7447,
+     7246
+    ]
+   },
+   "ghost": {
+    "totalMs": 59765,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     10458,
+     8595,
+     7780,
+     8170,
+     8022,
+     8426,
+     8314
+    ]
+   },
+   "eventCounts": {
+    "go": 1,
+    "coin": 7,
+    "lap": 6,
+    "lapTime": 7,
+    "delta": 6,
+    "mushrooms": 2,
+    "mushroom_use_3to2": 1,
+    "mushroom_use_2to1": 1,
+    "mushroom_use_1to0_ring_exit": 1,
+    "banner_lost": 1,
+    "finish": 1
+   },
+   "events": [
+    [
+     "go",
+     0
+    ],
+    [
+     "coin",
+     4334
+    ],
+    [
+     "coin",
+     4534
+    ],
+    [
+     "coin",
+     7034
+    ],
+    [
+     "coin",
+     9067
+    ],
+    [
+     "lap",
+     11200
+    ],
+    [
+     "coin",
+     15034
+    ],
+    [
+     "coin",
+     15300
+    ],
+    [
+     "lapTime",
+     15634
+    ],
+    [
+     "delta",
+     15634
+    ],
+    [
+     "lap",
+     19400
+    ],
+    [
+     "lapTime",
+     23834
+    ],
+    [
+     "delta",
+     23834
+    ],
+    [
+     "lap",
+     27000
+    ],
+    [
+     "coin",
+     28600
+    ],
+    [
+     "mushrooms",
+     30334
+    ],
+    [
+     "mushroom_use_3to2",
+     30534
+    ],
+    [
+     "lapTime",
+     31534
+    ],
+    [
+     "delta",
+     31534
+    ],
+    [
+     "lap",
+     35634
+    ],
+    [
+     "lapTime",
+     40100
+    ],
+    [
+     "delta",
+     40100
+    ],
+    [
+     "mushroom_use_2to1",
+     43667
+    ],
+    [
+     "mushrooms",
+     43667
+    ],
+    [
+     "lap",
+     44867
+    ],
+    [
+     "lapTime",
+     49367
+    ],
+    [
+     "delta",
+     49367
+    ],
+    [
+     "lap",
+     52067
+    ],
+    [
+     "lapTime",
+     56467
+    ],
+    [
+     "delta",
+     56467
+    ],
+    [
+     "mushroom_use_1to0_ring_exit",
+     58234
+    ],
+    [
+     "banner_lost",
+     59700
+    ],
+    [
+     "lapTime",
+     62034
+    ],
+    [
+     "finish",
+     62400
+    ]
+   ],
+   "hudTimes": [
+    {
+     "type": "lapTime",
+     "lap": 1,
+     "text": "0:11.785",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 1,
+     "text": "+0:01.327",
+     "ms": 1327
+    },
+    {
+     "type": "lapTime",
+     "lap": 2,
+     "text": "0:08.253",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 2,
+     "text": "+0:00.985",
+     "ms": 985
+    },
+    {
+     "type": "lapTime",
+     "lap": 3,
+     "text": "0:07.861",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 3,
+     "text": "+0:01.066",
+     "ms": 1066
+    },
+    {
+     "type": "lapTime",
+     "lap": 4,
+     "text": "0:08.862",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 4,
+     "text": "+0:01.758",
+     "ms": 1758
+    },
+    {
+     "type": "lapTime",
+     "lap": 5,
+     "text": "0:09.465",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 5,
+     "text": "+0:03.201",
+     "ms": 3201
+    },
+    {
+     "type": "lapTime",
+     "lap": 6,
+     "text": "0:07.447",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 6,
+     "text": "+0:02.222",
+     "ms": 2222
+    },
+    {
+     "type": "lapTime",
+     "lap": 7,
+     "text": "1:00.919",
+     "ms": null
+    }
+   ],
+   "identity": {
+    "player": {
+     "character": "character.ludwig",
+     "kart": "body.streetle",
+     "wheel": "tire.azure_roller",
+     "glider": "glider.paper_glider",
+     "flag": "country.nl",
+     "name": "Ludwig"
+    },
+    "ghost": {
+     "character": "character.baby_rosalina",
+     "kart": "body.teddy_buggy",
+     "wheel": "tire.cyber_slick",
+     "glider": "glider.waddle_wing",
+     "flag": "country.us",
+     "name": "Nin\u2605Leonel"
+    }
+   }
+  }
+ ]
+}

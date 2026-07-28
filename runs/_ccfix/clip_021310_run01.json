@@ -1,0 +1,46 @@
+{
+ "clip": "clip_021310_run01.mp4",
+ "path": "C:\\Ai\\LiveTrial\\livetrial\\runs\\live_20260726_020611\\clip_021310_run01.mp4",
+ "frames": 2000,
+ "runs": [
+  {
+   "run": 1,
+   "cc": null,
+   "mode": null,
+   "track": "track.3ds_rosalinas_ice_world",
+   "trackRatio": 0.941,
+   "lapCount": 3,
+   "aborted": true,
+   "reason": "video_end",
+   "armedAtMs": 15000,
+   "goAtMs": 18066,
+   "endMs": 66667,
+   "player": null,
+   "ghost": null,
+   "eventCounts": {
+    "go": 1,
+    "coin": 3
+   },
+   "events": [
+    [
+     "go",
+     0
+    ],
+    [
+     "coin",
+     22300
+    ],
+    [
+     "coin",
+     23634
+    ],
+    [
+     "coin",
+     26367
+    ]
+   ],
+   "hudTimes": [],
+   "identity": {}
+  }
+ ]
+}

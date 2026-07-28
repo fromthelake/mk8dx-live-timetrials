@@ -1,0 +1,193 @@
+{
+ "clip": "clip_131839_run01.mp4",
+ "path": "C:\\Ai\\LiveTrial\\livetrial\\runs\\live_20260725_131409\\clip_131839_run01.mp4",
+ "frames": 4784,
+ "runs": [
+  {
+   "run": 1,
+   "cc": "150",
+   "mode": "ghost",
+   "track": "track.hyrule_circuit",
+   "trackRatio": 1.0,
+   "lapCount": 3,
+   "aborted": false,
+   "reason": null,
+   "armedAtMs": 15000,
+   "goAtMs": 18133,
+   "endMs": 151966,
+   "player": {
+    "totalMs": 133341,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     45998,
+     42652,
+     44691
+    ]
+   },
+   "ghost": {
+    "totalMs": 128616,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     44639,
+     42251,
+     41726
+    ]
+   },
+   "eventCounts": {
+    "go": 1,
+    "coin": 10,
+    "mushroom_use_3to2": 1,
+    "mushrooms": 2,
+    "lap": 2,
+    "lapTime": 2,
+    "delta": 2,
+    "mushroom_use_2to1": 1,
+    "mushroom_use_1to0_ring_exit": 1,
+    "banner_lost": 1,
+    "finish": 1
+   },
+   "events": [
+    [
+     "go",
+     0
+    ],
+    [
+     "coin",
+     2467
+    ],
+    [
+     "coin",
+     2800
+    ],
+    [
+     "coin",
+     10233
+    ],
+    [
+     "coin",
+     10567
+    ],
+    [
+     "coin",
+     10867
+    ],
+    [
+     "coin",
+     19900
+    ],
+    [
+     "coin",
+     27433
+    ],
+    [
+     "coin",
+     30333
+    ],
+    [
+     "coin",
+     31567
+    ],
+    [
+     "coin",
+     34200
+    ],
+    [
+     "mushroom_use_3to2",
+     34733
+    ],
+    [
+     "mushrooms",
+     34567
+    ],
+    [
+     "lap",
+     44933
+    ],
+    [
+     "lapTime",
+     49300
+    ],
+    [
+     "delta",
+     49300
+    ],
+    [
+     "mushroom_use_2to1",
+     77233
+    ],
+    [
+     "mushrooms",
+     77167
+    ],
+    [
+     "lap",
+     86800
+    ],
+    [
+     "lapTime",
+     91267
+    ],
+    [
+     "delta",
+     91267
+    ],
+    [
+     "mushroom_use_1to0_ring_exit",
+     122600
+    ],
+    [
+     "banner_lost",
+     131233
+    ],
+    [
+     "finish",
+     133833
+    ]
+   ],
+   "hudTimes": [
+    {
+     "type": "lapTime",
+     "lap": 1,
+     "text": "0:45.998",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 1,
+     "text": "+0:01.359",
+     "ms": 1359
+    },
+    {
+     "type": "lapTime",
+     "lap": 2,
+     "text": "0:42.652",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 2,
+     "text": "+0:01.760",
+     "ms": 1760
+    }
+   ],
+   "identity": {
+    "player": {
+     "character": "character.peach",
+     "kart": "body.koopa_clown",
+     "wheel": "tire.cyber_slick",
+     "glider": "glider.waddle_wing",
+     "flag": "country.nl",
+     "name": "Peach"
+    },
+    "ghost": {
+     "character": "character.link",
+     "kart": "body.master_cycle",
+     "wheel": "tire.triforce_tyres",
+     "glider": "glider.hylian_kite",
+     "flag": "country.jp",
+     "name": "Nin\u2605Mitsu"
+    }
+   }
+  }
+ ]
+}

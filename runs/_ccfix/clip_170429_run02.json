@@ -1,0 +1,198 @@
+{
+ "clip": "clip_170429_run02.mp4",
+ "path": "C:\\Ai\\LiveTrial\\livetrial\\runs\\live_20260725_132826\\clip_170429_run02.mp4",
+ "frames": 4538,
+ "runs": [
+  {
+   "run": 1,
+   "cc": "150",
+   "mode": "ghost",
+   "track": "track.wii_daisy_circuit",
+   "trackRatio": 0.974,
+   "lapCount": 3,
+   "aborted": false,
+   "reason": null,
+   "armedAtMs": 15000,
+   "goAtMs": 18200,
+   "endMs": 145800,
+   "player": {
+    "totalMs": 122811,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     42861,
+     39940,
+     40010
+    ]
+   },
+   "ghost": {
+    "totalMs": 125638,
+    "lapSumOk": true,
+    "lapTimesMs": [
+     44808,
+     41116,
+     39714
+    ]
+   },
+   "eventCounts": {
+    "go": 1,
+    "coin": 10,
+    "mushroom_use_3to2": 1,
+    "mushrooms": 2,
+    "lap": 2,
+    "lapTime": 2,
+    "delta": 2,
+    "mushroom_use_2to1": 1,
+    "mushroom_use_1to0_ring_exit": 1,
+    "banner_won": 1,
+    "banner_new_record": 1,
+    "finish": 1
+   },
+   "events": [
+    [
+     "go",
+     0
+    ],
+    [
+     "coin",
+     5766
+    ],
+    [
+     "coin",
+     8533
+    ],
+    [
+     "mushroom_use_3to2",
+     10700
+    ],
+    [
+     "mushrooms",
+     10633
+    ],
+    [
+     "coin",
+     17433
+    ],
+    [
+     "coin",
+     21833
+    ],
+    [
+     "coin",
+     22466
+    ],
+    [
+     "coin",
+     32300
+    ],
+    [
+     "coin",
+     32566
+    ],
+    [
+     "coin",
+     33366
+    ],
+    [
+     "coin",
+     38833
+    ],
+    [
+     "coin",
+     39133
+    ],
+    [
+     "lap",
+     41833
+    ],
+    [
+     "lapTime",
+     48300
+    ],
+    [
+     "delta",
+     48300
+    ],
+    [
+     "mushroom_use_2to1",
+     51400
+    ],
+    [
+     "mushrooms",
+     51300
+    ],
+    [
+     "lap",
+     81066
+    ],
+    [
+     "lapTime",
+     87800
+    ],
+    [
+     "delta",
+     87800
+    ],
+    [
+     "mushroom_use_1to0_ring_exit",
+     91666
+    ],
+    [
+     "banner_won",
+     121100
+    ],
+    [
+     "banner_new_record",
+     123866
+    ],
+    [
+     "finish",
+     127600
+    ]
+   ],
+   "hudTimes": [
+    {
+     "type": "lapTime",
+     "lap": 1,
+     "text": "0:42.861",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 1,
+     "text": "-0:01.947",
+     "ms": -1947
+    },
+    {
+     "type": "lapTime",
+     "lap": 2,
+     "text": "0:39.940",
+     "ms": null
+    },
+    {
+     "type": "delta",
+     "lap": 2,
+     "text": "-0:03.123",
+     "ms": -3123
+    }
+   ],
+   "identity": {
+    "player": {
+     "character": "character.peach",
+     "kart": "body.koopa_clown",
+     "wheel": "tire.cyber_slick",
+     "glider": "glider.waddle_wing",
+     "flag": "country.nl",
+     "name": "Peach"
+    },
+    "ghost": {
+     "character": "character.inkling_boy",
+     "kart": "body_variant.buggybud.000_blue",
+     "wheel": "tire.azure_roller",
+     "glider": "glider.cloud_glider",
+     "flag": "country.nl",
+     "name": "BAwSer"
+    }
+   }
+  }
+ ]
+}
