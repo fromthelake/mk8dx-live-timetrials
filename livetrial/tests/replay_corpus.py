@@ -13,7 +13,7 @@ abort, pause, restart or finish detection shows up as a diff.
     python livetrial/tests/replay_corpus.py --compare runs/_corpus_base runs/_corpus_new
 
 INVARIANTS (a diff here is a regression): per run the context (cc / mode /
-track / lapCount), aborted+reason, and every result time. Event COUNTS may
+track / lapCount), aborted+reason, pausedMs, and every result time. Event COUNTS may
 legitimately improve (more coins seen, a lap event recovered) — those are
 printed as ~ lines, not failures.
 
@@ -67,6 +67,12 @@ def summarize(runs: list, clip: str, frames: int, path: str = "") -> dict:
             "track": tn.get("trackId"), "trackRatio": tn.get("ratio"),
             "lapCount": r.get("lapCount"),
             "aborted": bool(r.get("aborted")), "reason": r.get("abortReason"),
+            # a pause is invisible in every other field a run carries: the card
+            # is unaffected, the event COUNTS are unaffected, and the lap sum
+            # still closes. Losing pause detection therefore passed all 84
+            # tests silently — and it did, when the lap-digit reader started
+            # satisfying `hud_alive` straight through a pause overlay.
+            "pausedMs": r.get("pausedMs"),
             "armedAtMs": r.get("armedAtMs"), "goAtMs": r.get("goAtMs"), "endMs": r.get("endMs"),
             "player": _owner(r.get("results"), "player"),
             "ghost": _owner(r.get("results"), "ghost"),
@@ -132,7 +138,7 @@ def replay(clip: Path, out_dir: Path, db: Path, easyocr: bool = True,
 
 
 # -- comparison -------------------------------------------------------------
-INVARIANTS = ("cc", "mode", "track", "lapCount", "aborted", "reason")
+INVARIANTS = ("cc", "mode", "track", "lapCount", "aborted", "reason", "pausedMs")
 
 
 def _fmt_run(r: dict) -> str:

@@ -652,21 +652,18 @@ class Analyzer:
         val = hudcounters.read_coins(frame, is_rgb=True)
         if val is None:
             val, _ = m.read_coins(frame)
-        # A legible lap DIGIT settles both questions the correlations used to
-        # answer — which lap, and whether the HUD is on screen at all — so the
-        # two template sweeps only run when the digit reader has no answer.
-        # They cost 0.59 ms a frame and were pure duplication once the reader
-        # landed. `lap_seen` is deliberately the weaker test: it feeds
-        # `hud_alive`, and a race must never be declared over because a digit
-        # was briefly unreadable.
+        # The digit gives the lap VALUE. It must NOT also stand in for "the HUD
+        # is on screen": the lap counter stays readable straight through the
+        # PAUSE overlay (measured read_lap = 1 with the pause bar at 0.938),
+        # so letting it set `lap_seen` kept hud_alive true for the whole pause
+        # and the engine skipped the pause block entirely — no pause events, and
+        # the recorder stopped trimming the pause menu out of clips. Saving the
+        # 0.59 ms these two correlations cost is not worth that.
         seen_lap = hudcounters.read_lap(frame, is_rgb=True)
         fam = LAP7 if r["lapCount"] == 7 else LAP3
-        if seen_lap is not None:
-            c_cur, c_next, lap_seen = 1.0, -1.0, True
-        else:
-            c_cur = m.corr(frame, fam[r["lap"] - 1], search=2)
-            c_next = m.corr(frame, fam[r["lap"]], search=2) if r["lap"] < r["lapCount"] else -1.0
-            lap_seen = c_cur >= 0.6 or c_next >= 0.6
+        c_cur = m.corr(frame, fam[r["lap"] - 1], search=2)
+        c_next = m.corr(frame, fam[r["lap"]], search=2) if r["lap"] < r["lapCount"] else -1.0
+        lap_seen = c_cur >= 0.6 or c_next >= 0.6
         rules = self.flow["raceRules"]["mushrooms"]
         ring = m.match(frame, rules["ring"], 0.7)
         hud_alive = val is not None or lap_seen or ring
