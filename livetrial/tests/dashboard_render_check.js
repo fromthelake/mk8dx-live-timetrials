@@ -42,13 +42,27 @@ for (const lang of ["nl", "en"]) {
     } catch (e) { __fails++; console.log("  FAIL " + lang + " " + name + ": " + e.message); }
   }
 }
-const __cov = cupIndex();
+const __cov = cupIndex(CUPCC);
 const __listed = Object.values(__cov.cups).reduce((a, c) => a + c.tracks.length, 0);
 const __total = Object.keys(META.tracks).length;
 console.log((__listed === __total ? "  ok   " : "  FAIL ") + "cups cover " + __listed + "/" + __total +
             " tracks (" + Object.keys(__cov.cups).length + " cups), " +
             Object.keys(__cov.mine).length + " with a time");
 if (__listed !== __total) __fails++;
+for (const [cc, label] of [["150", "150cc"], ["200", "200cc"]]) {
+  CUPCC = cc;
+  const out = cupsHtml();
+  const ok = out.includes("150cc") && out.includes("200cc") && out.includes(">" + label + "</button>");
+  console.log((ok ? "  ok   " : "  FAIL ") + "cups cc selector renders " + label);
+  if (!ok) __fails++;
+}
+{
+  const out = cupsHtml();
+  const hasTime = Object.keys(cupIndex(CUPCC).mine).length > 0;
+  const ok = !hasTime || (out.includes('data-key="') && out.includes('data-goruns="1"'));
+  console.log((ok ? "  ok   " : "  FAIL ") + "cups best rows navigate to their run");
+  if (!ok) __fails++;
+}
 /* positive assertions: a view that renders 0 of the thing it exists for still
    "passes" the undefined/NaN sweep, so name what must actually be present */
 const __det = DATA.runs.filter(x => !x.aborted).map(r => detailHtml(r)).join("");
@@ -58,7 +72,20 @@ for (const [must, why] of [['data-catval="sc"', "category toggle"],
                            ["📊", "analytics panel"]]) {
   if (!__det.includes(must)) { __fails++; console.log("  FAIL detail missing " + why); }
 }
-if (!goalsHtml().includes("goaltab")) { __fails++; console.log("  FAIL goals table missing"); }
+{
+  GOALTARGET = "staff";
+  const gh = goalsHtml();
+  GOALTARGET = "wr";
+  const gw = goalsHtml();
+  if (!gh.includes("cupgrid") || !gh.includes("cupcard") || !gh.includes("goalgap") ||
+      !gh.includes("Nintendo") || !gh.includes("World") || !gw.includes("World")) {
+    __fails++; console.log("  FAIL goals cup-card layout missing");
+  }
+  const hasTime = Object.values(goalIndex(GOALCC)).some(e => e.best != null);
+  if (hasTime && (!gh.includes('data-key="') || !gh.includes('data-goruns="1"'))) {
+    __fails++; console.log("  FAIL goals best rows do not navigate to their run");
+  }
+}
 if (!runsListHtml().includes('class="recap"')) { __fails++; console.log("  FAIL session recap missing"); }
 /* the rival import is only useful if it survives a reload — RIVAL is declared
    with let, so a restore placed above the declaration is a swallowed TDZ error */

@@ -10,8 +10,9 @@ Nothing here is inferred. A run only contributes when it is PROVEN to be a staff
 ghost:
 
   1. the ghost total equals the database staff time for that course+cc EXACTLY
-  2. the ghost's lap times are all present and sum to that total
+  2. the ghost name matches the Nintendo staff name for that entry
   3. the loadout matches the one the database stores for that entry
+  4. the ghost's lap times are all present and sum to that total
 
 Measured on a real 200cc Mario Kart Stadium run: the card OCR'd 81984 ms and the
 database holds 81984 ms — the same millisecond by two unrelated paths (7-segment
@@ -68,6 +69,11 @@ def _loadout_of(ident: dict) -> dict:
                          ("tireId", "wheel"), ("gliderId", "glider"))}
 
 
+def _ghost_name_of(ident: dict) -> str | None:
+    name = ident.get("name") or ident.get("nameRaw")
+    return str(name) if name else None
+
+
 def contribution(run: dict, staff: dict, source: str = "") -> dict | None:
     """A contribution record for this run, or None when the proof does not hold.
 
@@ -86,17 +92,25 @@ def contribution(run: dict, staff: dict, source: str = "") -> dict | None:
         return {"_reject": "ghost total not read", "track": track, "cc": cc}
     if int(total) != int(rec["timeMs"]):
         return {"_reject": f"total {total} != staff {rec['timeMs']}", "track": track, "cc": cc}
+    ident = (run.get("identity") or {}).get("ghost") or {}
+    got_name = _ghost_name_of(ident)
+    want_name = rec.get("playerName")
+    if not got_name:
+        return {"_reject": "ghost staff name not read", "track": track, "cc": cc}
+    if want_name and got_name != want_name:
+        return {"_reject": f"ghost name {got_name} != staff {want_name}",
+                "track": track, "cc": cc}
+    want = rec.get("loadout") or {}
+    got = _loadout_of(ident)
+    for k, v in got.items():
+        if v and want.get(k) and _base(v) != _base(want[k]):
+            return {"_reject": f"loadout {k} {_base(v)} != {_base(want[k])}",
+                    "track": track, "cc": cc}
     if not laps or any(v is None for v in laps):
         return {"_reject": "ghost lap times incomplete", "track": track, "cc": cc}
     if sum(int(v) for v in laps) != int(total):
         return {"_reject": "ghost lap times do not sum to the total",
                 "track": track, "cc": cc}
-    want = rec.get("loadout") or {}
-    got = _loadout_of((run.get("identity") or {}).get("ghost") or {})
-    for k, v in got.items():
-        if v and want.get(k) and _base(v) != _base(want[k]):
-            return {"_reject": f"loadout {k} {_base(v)} != {_base(want[k])}",
-                    "track": track, "cc": cc}
     return {
         "id": rec.get("id"),
         "trackId": track,
@@ -109,8 +123,10 @@ def contribution(run: dict, staff: dict, source: str = "") -> dict | None:
                    "lapTimesMs": [int(v) for v in laps]},
         "source": {"kind": "livetrial_extraction", "run": source,
                    "verifiedBy": ["total_matches_database_exactly",
+                                  "name_matches_database",
+                                  "loadout_matches_database",
                                   "lap_times_sum_to_total",
-                                  "loadout_matches_database"]},
+                                  "lap_times_present"]},
     }
 
 
@@ -162,8 +178,8 @@ def document(found: dict) -> dict:
         "note": ("Nintendo staff-ghost lap splits recovered from recorded races. "
                  "The database has staff TOTALS for all 192 entries but no splits; "
                  "these come off the ghost's own result card, lap-sum verified, "
-                 "and only from runs proven to be staff ghosts by total, lap sum "
-                 "and loadout."),
+                 "and only from runs proven to be staff ghosts by name, total, "
+                 "loadout, and lap sum."),
         "entries": [found[k] for k in sorted(found)],
         "coverage": coverage(found),
     }

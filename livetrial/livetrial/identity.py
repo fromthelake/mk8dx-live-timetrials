@@ -241,6 +241,18 @@ NAME_FUZZY_MARGIN = 0.06  # ...and how much it must beat any OTHER character by
 # ('3owser', 'Jeach', 'sahelle'), so it may only overrule an icon that is itself
 # undecided — well below every margin observed on a real card.
 NAME_OVERRIDE_MAX_ICON_MARGIN = 0.04
+# Colour variants print the colour in the player's name strip. When the icon and
+# text agree on the base character family, a strong strip read is better evidence
+# for the variant colour than a near-white/yellow icon margin.
+NAME_VARIANT_OVERRIDE_MIN = 0.84
+
+
+def _name_should_override_icon(cid: str, ratio: float, icon_id: str | None,
+                               icon_margin: float) -> bool:
+    same_family = cam._family_of(str(cid)) == cam._family_of(str(icon_id))
+    return (icon_margin < NAME_OVERRIDE_MAX_ICON_MARGIN
+            or (same_family and ratio >= NAME_VARIANT_OVERRIDE_MIN))
+
 
 # Calibrated result-card geometry (config/card_grid.json, documented in
 # config/CARD_GRID.md). It rides on production's per-frame card localisation
@@ -881,8 +893,8 @@ class IdentityReader:
                 cid, ratio, disp = hit
                 if cid == char.get("id"):
                     char = dict(char, name_strip_confirms=True)
-                elif name_override and \
-                        float(char.get("margin", 0.0)) < NAME_OVERRIDE_MAX_ICON_MARGIN:
+                elif name_override and _name_should_override_icon(
+                        cid, ratio, char.get("id"), float(char.get("margin", 0.0))):
                     # icon undecided -> the name is the better evidence
                     char = dict(char, id=cid, name_strip_override=True,
                                 name_strip_ratio=round(ratio, 3))
@@ -928,11 +940,13 @@ class IdentityReader:
         fcrop = fsrc[fy1:fy2, fx1:fx2]
         # SPATIAL flatness per channel: a saturated flat color has a huge
         # cross-channel std (yellow: B~50 vs G~240) — that fooled a naive
-        # crop.std(). Calibrated: real flags score std 84-89, an empty slot
-        # 2-25 (a mis-cropped card edge can reach ~25) -> threshold 50 sits in
-        # the wide gap and never lets a card artefact match a false flag.
+        # crop.std(). Calibrated: empty ghost slots score 2-9 in the current
+        # corpus (mis-cropped card edges have reached ~25), while a small
+        # Portugal staff flag on a translucent ghost card measured 44. Lowering
+        # the threshold to 40 keeps the false-positive guard but accepts that
+        # real low-contrast flag.
         flat = fcrop.size == 0 or float(
-            np.mean(fcrop.reshape(-1, 3).astype(np.float32).std(axis=0))) < 50.0
+            np.mean(fcrop.reshape(-1, 3).astype(np.float32).std(axis=0))) < 40.0
         if flat:
             out["flag"] = None
         else:
@@ -984,8 +998,11 @@ class IdentityReader:
             return out
         # ghost: its own lap-1 circle (grey card bg) gives its box directly.
         # Phantom-ghost rule: no confident ghost circle -> no ghost result.
+        # Use the same 0.70 gate as the result reader's ghost rescue: real
+        # ghost circles can land around 0.78 on busy translucent cards, while
+        # absent ghosts sit far below 0.5 in the measured corpus.
         cg, yg = self._probe._best_y(rgb, "ghost")
-        if yg is not None and cg >= 0.8:
+        if yg is not None and cg >= 0.7:
             out["ghost"] = self._read_card(bgr, self._card_box(yg, lap_count), "ghost", laps,
                                            name_override=False, text_src=text_src)
         return out

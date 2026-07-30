@@ -16,7 +16,7 @@ never modified) that turns 1280x720 MK8DX footage — a **capture card (live)** 
 ## Quick start
 
 ```powershell
-# live capture card (DirectShow by NAME — repo convention) + dashboard
+# Windows live capture card (DirectShow by NAME) + dashboard
 .\.venv\Scripts\python.exe livetrial\watch.py --dshow-name "UGREEN 35287"
 .\.venv\Scripts\python.exe livetrial\watch.py --list-devices
 
@@ -25,6 +25,16 @@ never modified) that turns 1280x720 MK8DX footage — a **capture card (live)** 
 
 # review dashboard over all recorded runs (no capture needed)
 .\.venv\Scripts\python.exe livetrial\serve.py
+```
+
+Linux/macOS use ffmpeg's generic live input flags:
+
+```sh
+# Linux / v4l2
+./.venv/bin/python livetrial/watch.py --capture-format v4l2 --capture-input /dev/video0 --capture-size 1280x720 --capture-fps 30
+
+# macOS / AVFoundation
+./.venv/bin/python livetrial/watch.py --capture-format avfoundation --capture-input "0" --capture-size 1280x720 --capture-fps 30
 ```
 
 Dashboard: **http://127.0.0.1:8777/** (watch.py hosts the same page itself; only
@@ -44,7 +54,7 @@ Server endpoints: `/` dashboard · `/overlay` (transparent OBS browser source) �
 `/api/staffsplits` (Nintendo staff-ghost lap splits recovered so far) ·
 `/api/runs` (runs + live state + submissions) · `/api/meta` (names/icons/stats/
 records catalog from database.json) · `/api/archive?key=` · `/api/pin?key=` ·
-`/api/category?key=&value=nsc|sc` · `/api/storage` · `/api/storage/cleanup` ·
+`/api/storage` · `/api/storage/cleanup` ·
 `/api/settings` · `/api/export.csv` · `/api/export.json` (rival share file) ·
 `/api/export/package?key=` (zip: run.json + submission + end-screen still +
 `/assets/<path>` (Clean Assets images) · `/runs/<path>` (evidence crops and
@@ -52,12 +62,9 @@ end-screen stills) · `/api/preview.jpg` · `/api/stream.mjpg` (~15fps MJPEG).
 
 ### Competitive features
 
-- **Category** — every run is `nsc` (no shortcut) or `sc` (shortcut), tagged on
-  the run detail. It is a separate event, not a variation: PBs, analytics and
-  goals are all keyed `track|cc|category` so an SC run never overwrites an NSC
-  personal best. Never inferred — the tool cannot see a shortcut.
-- **Goals tab** — per-cc/category board of every course against the Nintendo
-  staff ghost and the world record, worst gap first (that is the to-do list).
+- **Goals tab** — per-cc board of every course against the Nintendo staff ghost
+  or the world record. The world-record goal counts tracks within 10 seconds;
+  track rows open the best recorded run for that course.
 - **Analytics** — attempts, median, consistency (σ), theoretical best from your
   own best laps, per-lap loss vs your best lap, and exact per-lap gap to the
   ghost taken from both result cards.
@@ -83,7 +90,7 @@ end-screen stills) · `/api/preview.jpg` · `/api/stream.mjpg` (~15fps MJPEG).
 ```
 livetrial/
   analyze.py            CLI: video-file analysis
-  watch.py              CLI: live capture (ffmpeg dshow-by-name, drop-when-behind,
+  watch.py              CLI: live capture (ffmpeg input, drop-when-behind,
                         crop-non-black + resize to 1280x720) + live dashboard + narrator
   serve.py              dashboard server (stdlib): /api/runs, /api/meta, /assets/*,
                         /api/preview.jpg, /api/stream.mjpg (~15fps MJPEG)
@@ -191,8 +198,8 @@ deep-navy (dark) / warm-cream (light) base — rainbow accent stripe in the
 header and panel headers, a whisper-quiet checkered-flag wash at the top of
 the page, italic heavyweight display numerals (nod to the game's timer font),
 rounded pill chips and buttons with hover lift. **cc classes have fixed
-colors** (150cc red, 200cc purple, 100cc blue, 50cc green) used consistently
-on every cc chip. **Every track shows its cup emblem** (icon from
+colors** sampled from the game's cc-toggle UI (150cc blue, 200cc red) and used
+consistently on every cc chip. **Every track shows its cup emblem** (icon from
 `database.json` cups collection, served via `/api/meta`) in the run list,
 track list, banner and live chips. Outcome chips are filled (won green, lost
 red, record gold with a shine animation). The player setup card shows the
@@ -350,12 +357,12 @@ every track resolves to `None` and the corpus comparison reports false regressio
 | In-race HUD times | `tests\_hudtimes_check.py` | **38/38 lap times and 36/36 ghost deltas** match the result cards — the cards predict every value independently, so each recorded run is its own answer key |
 | Lap counter | `tests\_lap_counter_check.py` | **40/40 crossings**, none spurious, none missed, scored against the cards' cumulative times |
 | Lap + coin digits | `tests\_lapcoin_check.py` | **35/35** references decode to what the card says — laps 1..7 in both counter families, coins 00..10 including the orange ten |
-| Staff-ghost splits | `tests\test_staffsplits.py` | 8/8 cases (mostly rejections); 5 of 192 database entries recovered so far from recorded races |
+| Staff-ghost splits | `tests\test_staffsplits.py` | 10/10 cases; 13 of 192 database entries recovered so far from recorded races |
 | Card grid | `tests\test_grid.py` | 10/10 structural rules; geometry documented in `config/CARD_GRID.md`, calibrated at `/grid`, scored by `tests\_grid_check.py` |
-| Card names | `tests\test_names.py` | 11/11 logic cases; end to end **27/27** player names match the icon's character; staff ghosts resolve to canonical `Nin★X` |
-| Storage & retention | `tests\test_storage.py` | 10/10 cases |
+| Card names | `tests\test_names.py` | 12/12 logic cases; end to end **56/56** text-verified identity reads pass on the current corpus audit |
+| Storage & retention | `tests\test_storage.py` | 11/11 cases |
 | Size model vs reality | `tests\_storage_estimate_check.py` | duration median −4%, whole library +22% (conservative) |
-| Dashboard views | `tests\dashboard_render_check.js` (needs a server) | every view, both languages, no `undefined`/`NaN`; positive checks on category toggle, WR combo, analytics, goals, recap, rival restore |
+| Dashboard views | `tests\dashboard_render_check.js` (needs a server) | every view, both languages, no `undefined`/`NaN`; positive checks on Cups/Goals cc toggles, best-run navigation, analytics, recap and rival restore |
 | Coverage gaps | `tests\coverage_report.py runs\_corpus_new runs\_cc_new` | see below |
 | Live throughput | — | ~28-30fps real time (temporal layer); reads/identity only post-finish |
 
@@ -370,7 +377,8 @@ remains unproven:
   recording of a real unplugged capture card exists.
 - **Flag ids have no ground truth.** The self-audit proves the matcher is
   self-consistent, not that it picked the right country.
-- **Shortcut vs no-shortcut is user-tagged**, never inferred, by design.
+- **World-record goals reject suspicious negative gaps**; a local time faster
+  than the bundled world record needs the database to be updated, not guessed.
 
 ### Coverage earned
 

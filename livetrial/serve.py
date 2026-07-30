@@ -26,6 +26,12 @@ from livetrial import engine, storage  # noqa: E402
 DASH = HERE / "dashboard"
 DEFAULT_ASSETS = HERE.parent / "MK8DX Clean Assets"
 
+
+def _internal_session_dir(name: str) -> bool:
+    """Internal replay/corpus outputs must not pollute user-facing history."""
+    return name == "latest" or name.startswith("_")
+
+
 # Every 7-segment digit field the calibrator can place, GET and POST through
 # the same two handlers. They were four copies of the same twelve lines, which
 # is how the delta grid and the clock grid drifted apart in the first place.
@@ -365,6 +371,8 @@ class RunStore:
     def snapshot(self) -> dict:
         runs = []
         for rp in sorted(self.runs_dir.glob("*/report.json")):
+            if _internal_session_dir(rp.parent.name):
+                continue
             # mtime-keyed cache: polling every 1.5s must not re-read and
             # re-parse every historical report from disk (GIL contention was
             # starving the live capture loop)
@@ -419,6 +427,8 @@ class RunStore:
         # session dir) — survives watch restarts, unlike the in-memory list
         clips: dict = {}
         for p in self.runs_dir.glob("*/clip_*_run*.mp4"):
+            if _internal_session_dir(p.parent.name):
+                continue
             m = re.search(r"_run(\d+)\.mp4$", p.name)
             if m:
                 clips.setdefault((p.parent.name, int(m.group(1))), []).append(p.name)
@@ -426,6 +436,8 @@ class RunStore:
         # outlive the clip they came from
         stills: dict = {}
         for sp2 in self.runs_dir.glob("*/run_*_endscreen.jpg"):
+            if _internal_session_dir(sp2.parent.name):
+                continue
             m = re.search(r"run_(\d+)_endscreen\.jpg$", sp2.name)
             if m:
                 stills[(sp2.parent.name, int(m.group(1)))] = sp2.name

@@ -354,6 +354,14 @@ SHAPE_MIN_FG = 0.03       # sanity band on the recovered cut-out (fraction of bo
 SHAPE_MAX_FG = 0.92
 SHAPE_TIE = float(os.environ.get("MK8_SHAPE_TIE", "0.03"))   # colour gap under which shape decides
 
+# Colour-family hue is usually the right discriminator, but an achromatic
+# variant (White Shy Guy, black/white variants) can look chromatic when the
+# yellow player card bleeds through the diagnostic mask. If the normal pixel
+# evidence on the same diagnostic mask still clearly confirms the achromatic
+# raw winner, do not let hue pull it into a coloured sibling.
+FAMILY_ACHROM_VETO_CHROMA = 20.0
+FAMILY_ACHROM_VETO_MARGIN = 0.06
+
 
 def _query_cutout(q: np.ndarray, mask: np.ndarray) -> np.ndarray | None:
     """The QUERY's own cut-out, recovered without an alpha channel.
@@ -563,6 +571,19 @@ def identify_crop(
                 )
                 if cands and (len(cands) == 1 or cands[1][0] - cands[0][0] >= 8.0):
                     pick = int(cands[0][1])
+                    cur_i = g["ids"].index(rid)
+                    cur_chroma = (st["family_chroma"][fkey].get(cur_i) or (None, 99.0))[1]
+                    if cur_i != pick and cur_chroma < FAMILY_ACHROM_VETO_CHROMA:
+                        kandidaten0 = list(fidxs)
+                        kmask0 = np.broadcast_to(dmask, (len(kandidaten0),) + dmask.shape)
+                        kgains0 = _per_template_gains(q, g["rgb"][kandidaten0], kmask0) if gain_correct else None
+                        ds0 = _scores(q, g["rgb"][kandidaten0], kmask0,
+                                      np.full(len(kandidaten0), dsum), [(0, 0)], kgains0)
+                        if cur_i in kandidaten0 and pick in kandidaten0:
+                            cur_s = float(ds0[kandidaten0.index(cur_i)])
+                            pick_s = float(ds0[kandidaten0.index(pick)])
+                            if cur_s - pick_s >= FAMILY_ACHROM_VETO_MARGIN:
+                                pick = cur_i
             kandidaten = list(fidxs)
             # ghost-dim voegt een zwakke kleurwaas toe die achromatische varianten
             # (zwarte Yoshi, chroma-tmpl 5.5) op gedimde ghost-crops tot chroma

@@ -43,7 +43,7 @@ TRACK_COUNT = 96      # MK8DX courses incl. the Booster Course Pass
 @dataclass
 class Settings:
     recordVideo: bool = True        # False = keep only the end-screen stills
-    maxTotalGb: float = 20.0        # budget for ALL clips together
+    maxTotalGb: float = 50.0        # budget for ALL clips together
     recordHeight: int = 1080        # cap clip height: 720 (minimum) / 1080 / 1440 / 2160
                                     # (0 = record at the capture card's own resolution)
     keepLatest: int = 20            # newest clips always kept

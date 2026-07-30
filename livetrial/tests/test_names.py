@@ -168,11 +168,32 @@ def player_name_resolves_with_a_garbled_read():
     return errs
 
 
+def strong_family_name_overrides_colour_variant_icon():
+    """'White Shv Guv' is a real OCR read of White Shy Guy. The icon can score
+    yellow slightly higher, but once text and icon agree on Shy Guy as the base
+    family, the printed colour name is the better variant evidence."""
+    rd = I.IdentityReader()
+    hit = rd._name_strip_override("White Shv Guv")
+    if not hit:
+        return ["White Shy Guy OCR did not resolve"]
+    cid, ratio, _disp = hit
+    errs = []
+    if cid != "character_variant.shy_guy.032_white":
+        errs.append(f"resolved to {cid}, expected white Shy Guy")
+    if not I._name_should_override_icon(
+            cid, ratio, "character_variant.shy_guy.031_yellow", 0.055):
+        errs.append("same-family colour variant was not allowed to override")
+    if I._name_should_override_icon(cid, ratio, "character.bowser", 0.055):
+        errs.append("cross-family conflict was allowed to override")
+    return errs
+
+
 CASES = [vote_prefers_consensus_over_length, vote_takes_the_majority,
          vote_medoid_breaks_a_scatter, vote_empty_is_none,
          staff_ghost_names_snap_to_the_database, human_ghost_names_are_never_rewritten,
          staff_snap_requires_time_proof, language_order_shrinks_the_vocabulary, unknown_locale_falls_back_not_breaks,
-         ambiguous_name_resolves_to_nothing, player_name_resolves_with_a_garbled_read]
+         ambiguous_name_resolves_to_nothing, player_name_resolves_with_a_garbled_read,
+         strong_family_name_overrides_colour_variant_icon]
 
 
 def run() -> int:

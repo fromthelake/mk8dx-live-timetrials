@@ -53,6 +53,12 @@ def case(name, clips, settings, *, kept=(), dropped=(), warns=()):
 def build():
     out = []
 
+    # 0. fresh installs should start at the measured one-best-run-per-course floor
+    #    shown in the dashboard (96 courses ~= 50 GB with the current encoder).
+    d = Settings()
+    out.append(("default_budget_covers_one_best_per_course",
+                [] if d.maxTotalGb >= 50 else [f"default budget is {d.maxTotalGb} GB, expected at least 50 GB"]))
+
     # 1. a personal best outlives newer practice clips
     old_pb = clip("pb", gb=1, age_days=90, track="t.a", ms=90000)
     practice = [clip(f"p{i}", gb=1, age_days=i, track="t.a", ms=95000 + i) for i in range(8)]

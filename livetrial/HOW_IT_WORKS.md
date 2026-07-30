@@ -866,7 +866,7 @@ what it promised to keep is worse than one that says it cannot comply.
 
 | setting | default | meaning |
 |---|---|---|
-| `maxTotalGb` | 20 | budget for all clips together |
+| `maxTotalGb` | 50 | budget for all clips together |
 | `keepLatest` | 20 | newest clips always kept |
 | `keepRecords` / `keepBest` | on | protect the record / PB clip per track+cc |
 | `minFreeGb` | 5 | warn below this much free disk |

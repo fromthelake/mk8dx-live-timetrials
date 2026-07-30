@@ -8,7 +8,7 @@ a restart whose "3" was dropped, a menu template cross-matching a race
 background. Those are cheap and exact to express as per-frame correlation
 scores, and they run in under a second with no video, no OCR and no GPU.
 
-Each case is a list of (duration_ms, scores) segments stepped at 30 fps. Score
+Each case is a list of (duration_ms, scores) segments stepped at 10 fps. Score
 keys are hudTemplate ids WITHOUT the "hud_template." prefix, plus:
     coins      -> what read_coins() returns (int or None)
     row_solo / row_ghost -> the ghost-mode option row at its two anchors
@@ -34,7 +34,15 @@ DB_JSON = REPO_ROOT / "MK8DX Clean Assets" / "database.json"
 import livetrial.engine as E  # noqa: E402
 
 T = "hud_template."
-STEP_MS = 33  # 30 fps
+STEP_MS = 100  # synthetic cadence; still well inside DEBOUNCE_GAP_MS
+
+# This suite proves trigger/state-machine behavior from scripted template
+# scores. The production HUD clock/delta readers are pixel OCR paths and make
+# the synthetic black-frame cases slow without adding coverage here.
+E.hudtimes.clock_is_lap_time = lambda frame, is_rgb=True: False
+E.hudtimes.read_clock_time = lambda frame, is_rgb=True: None
+E.hudtimes.read_delta = lambda frame, is_rgb=True: None
+E.CLOCK_SAMPLE_MS = 10**9
 
 
 # -- fakes ------------------------------------------------------------------

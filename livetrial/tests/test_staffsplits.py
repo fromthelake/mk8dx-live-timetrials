@@ -26,16 +26,19 @@ STAFF = {(TRACK, CC): {"id": "nintendo_staff.time.200cc.mario_kart_stadium",
                        "countryId": "country.de", "loadout": dict(LOAD)}}
 
 
-def _run(total=TOTAL, laps=None, load=None, track=TRACK, cc=CC):
+def _run(total=TOTAL, laps=None, load=None, track=TRACK, cc=CC, name="Nin★Sophia"):
     laps = LAPS if laps is None else laps
     load = LOAD if load is None else load
+    ghost = {k: {"id": v} for k, v in
+             (("character", load.get("characterId")),
+              ("kart", load.get("bodyId")),
+              ("wheel", load.get("tireId")),
+              ("glider", load.get("gliderId"))) if v}
+    if name is not None:
+        ghost["name"] = name
     return {"context": {"cc": cc, "trackName": {"trackId": track}},
             "results": {"ghost": {"totalMs": total, "lapTimesMs": laps}},
-            "identity": {"ghost": {k: {"id": v} for k, v in
-                                   (("character", load.get("characterId")),
-                                    ("kart", load.get("bodyId")),
-                                    ("wheel", load.get("tireId")),
-                                    ("glider", load.get("gliderId"))) if v}}}
+            "identity": {"ghost": ghost}}
 
 
 def genuine_staff_ghost_contributes():
@@ -72,6 +75,16 @@ def an_unread_lap_is_rejected():
 def a_different_loadout_is_rejected():
     c = S.contribution(_run(load=dict(LOAD, characterId="character.mario")), STAFF, "t")
     return [] if c and "_reject" in c else ["a disagreeing loadout was accepted"]
+
+
+def a_missing_staff_name_is_rejected():
+    c = S.contribution(_run(name=None), STAFF, "t")
+    return [] if c and "_reject" in c else ["a missing staff name was accepted"]
+
+
+def a_different_staff_name_is_rejected():
+    c = S.contribution(_run(name="Nin★Rie"), STAFF, "t")
+    return [] if c and "_reject" in c else ["a disagreeing staff name was accepted"]
 
 
 def a_colour_variant_still_contributes():
@@ -111,7 +124,8 @@ def conflicting_splits_are_reported_not_overwritten():
 
 CASES = [genuine_staff_ghost_contributes, a_players_own_ghost_never_contributes,
          laps_that_do_not_sum_are_rejected, an_unread_lap_is_rejected,
-         a_different_loadout_is_rejected, a_colour_variant_still_contributes,
+         a_different_loadout_is_rejected, a_missing_staff_name_is_rejected,
+         a_different_staff_name_is_rejected, a_colour_variant_still_contributes,
          the_wrong_class_is_rejected, conflicting_splits_are_reported_not_overwritten]
 
 

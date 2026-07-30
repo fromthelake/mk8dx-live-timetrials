@@ -1,13 +1,17 @@
 """LiveTrial CLI — live capture-card mode with dashboard.
 
-Reads a DirectShow device BY NAME via ffmpeg (repo convention: names, not
-indexes), processes the newest frame (drop-when-behind), serves the live
-dashboard, and persists every completed run.
+Reads an ffmpeg capture device, processes the newest frame
+(drop-when-behind), serves the live dashboard, and persists every completed
+run. Windows keeps the historical DirectShow-by-name shorthand; Linux/macOS can
+use the generic ffmpeg input flags.
 
 Usage:
     ..\\.venv\\Scripts\\python.exe livetrial\\watch.py --dshow-name "UGREEN 35287"
         [--dshow-size 1920x1080] [--dshow-fps 30] [--port 8777]
         [--db PATH] [--runs-dir livetrial/runs] [--no-easyocr]
+
+    python livetrial/watch.py --capture-format v4l2 --capture-input /dev/video0
+    python livetrial/watch.py --capture-format avfoundation --capture-input "0"
 
     ..\\.venv\\Scripts\\python.exe livetrial\\watch.py --list-devices
 """
@@ -49,6 +53,10 @@ from serve import RunStore, start_background
 # see the race stop and see it start again; short enough that a two-minute
 # menu does not end up in a shareable clip.
 PAUSE_KEEP_MS = 2500
+LIVE_TICKER_ITEMS = 120
+LIVE_HISTORY_ITEMS = 1000
+RUN_LOG_BEFORE_ARM_MS = 20000
+RUN_LOG_AFTER_END_MS = 20000
 
 
 def _ms_clock(ms: int) -> str:
@@ -123,7 +131,8 @@ class Narrator:
     """Turns pipeline state changes into a human-readable live ticker."""
 
     def __init__(self):
-        self.items = deque(maxlen=40)
+        self.items = deque(maxlen=LIVE_TICKER_ITEMS)
+        self._history = deque(maxlen=LIVE_HISTORY_ITEMS)
         self._state = "MENU"
         self._ctx = {}
         self._announced = {}   # survives cup-screen context resets: a value
@@ -153,6 +162,16 @@ class Narrator:
             # of day cannot be confused with a lap time.
             it["wall"] = datetime.now().strftime("%H:%M")
         self.items.appendleft(it)
+        self._history.append(it)
+
+    def attach_run_log(self, run: dict) -> None:
+        """Persist the browser-style live feed around this run for debugging."""
+        start = int(run.get("armedAtMs") or 0) - RUN_LOG_BEFORE_ARM_MS
+        end = int(run.get("endMs") or run.get("goAtMs") or 0) + RUN_LOG_AFTER_END_MS
+        entries = [dict(x) for x in self._history if start <= int(x.get("t") or 0) <= end]
+        entries.sort(key=lambda x: int(x.get("t") or 0))
+        if entries:
+            run["liveLog"] = entries
 
     def step(self, proc: RunProcessor, ms: int, clock: str | None = None):
         # A race clock only ever goes FORWARD. Rejecting a backwards read is
@@ -165,7 +184,13 @@ class Narrator:
         if clock and proc.state == "RACING":
             from livetrial.results import time_to_ms
             v = time_to_ms(clock)
-            if v is not None and v >= self._race_ms:
+            rel = ms - int((proc.an.run or {}).get("goAtMs") or ms)
+            # A decoded clock must be plausible for THIS run. A single digit
+            # misread can turn 0:49 into 8:49; monotonicity alone accepted that
+            # and every following ticker row looked hours ahead of a two-minute
+            # race. Pauses only make wall time larger than race time, so a clock
+            # that is several seconds ahead of elapsed wall time is not evidence.
+            if v is not None and v >= self._race_ms and v <= rel + 3000:
                 self._race, self._race_ms = clock, v
         st = proc.state
         if st != self._state:
@@ -270,39 +295,49 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DB = REPO_ROOT / "MK8DX Clean Assets"
 
 
-def list_devices() -> None:
+def list_devices(fmt: str = "dshow") -> None:
+    # Device listing is capture-backend-specific. ffmpeg supports a common
+    # -list_devices switch for dshow and avfoundation; v4l2 users normally use
+    # `v4l2-ctl --list-devices` because ffmpeg expects a concrete /dev/videoN.
+    if fmt == "v4l2":
+        print("Linux/v4l2: list devices with `v4l2-ctl --list-devices` or `ls /dev/video*`.")
+        return
+    probe = "dummy" if fmt == "dshow" else ""
     proc = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+        ["ffmpeg", "-hide_banner", "-list_devices", "true", "-f", fmt, "-i", probe],
         capture_output=True, text=True)
     print(proc.stderr)
 
 
-def ffmpeg_stream(name: str, size: str, fps: int, holder: dict | None = None):
-    """Yield BGR frames from a named DirectShow device; small queue drops
+def _capture_input(fmt: str, name: str) -> str:
+    if fmt == "dshow":
+        return f"video={name}"
+    return name
+
+
+def ffmpeg_stream(fmt: str, name: str, size: str, fps: int, holder: dict | None = None):
+    """Yield BGR frames from an ffmpeg capture input; small queue drops
     frames when processing falls behind (live rule: newest frame wins).
     `holder` always receives the newest raw frame so the preview stream stays
     smooth even when the analysis pipeline stalls (menu OCR, result reads)."""
     w, h = (int(v) for v in size.lower().split("x"))
-    # -rtbufsize: DirectShow real-time buffer. This is a LATENCY vs drop trade:
+    # -rtbufsize is meaningful for DirectShow. It is a LATENCY vs drop trade:
     # the default (~3 MB) overflows on a CPU spike (menu OCR, result read,
     # encoder) -> "buffer too full, frame dropped" -> capture can die; but a
-    # HUGE buffer (e.g. 512 MB ~= 6 s at 720p) lets a backlog build during a
-    # reader stall and ffmpeg then delivers those OLD frames at 30 fps -> the
-    # laptop lags seconds behind the real screen. 32 MB (~12 frames, ~0.4 s) is
-    # the sweet spot: it absorbs a brief stall without letting latency balloon.
-    # Dropped frames are no longer fatal to race detection (arming tolerates a
-    # missed countdown digit), so we bias toward low latency.
+    # huge buffer lets a backlog build and then delivers OLD frames at 30 fps.
+    # 32 MB absorbs a brief stall without letting latency balloon.
     # `warning`, not `error`: dshow reports "real-time buffer too full, frame
     # dropped" at warning level, and those are frames the analyzer never gets a
     # chance to see. At `error` they were invisible — a corpus regression
     # running in the background halved the delivered rate (60 -> 29.5 fps) and
     # nothing in the app could tell. stderr MUST be drained now that it can
     # actually produce output, or ffmpeg blocks writing to a full pipe.
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning",
-           "-f", "dshow", "-rtbufsize", "32M", "-thread_queue_size", "256",
-           "-video_size", size, "-framerate", str(fps),
-           "-i", f"video={name}",
-           "-pix_fmt", "bgr24", "-f", "rawvideo", "-"]
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-f", fmt]
+    if fmt == "dshow":
+        cmd += ["-rtbufsize", "32M"]
+    cmd += ["-thread_queue_size", "256", "-video_size", size,
+            "-framerate", str(fps), "-i", _capture_input(fmt, name),
+            "-pix_fmt", "bgr24", "-f", "rawvideo", "-"]
     stop = threading.Event()
     nbytes = w * h * 3
 
@@ -649,6 +684,14 @@ def main():
     ap.add_argument("--dshow-name")
     ap.add_argument("--dshow-size", default="1920x1080")
     ap.add_argument("--dshow-fps", type=int, default=30)
+    ap.add_argument("--capture-format", default="dshow",
+                    help="ffmpeg input format for live capture: dshow, v4l2, avfoundation, ...")
+    ap.add_argument("--capture-input",
+                    help="ffmpeg input name/path/index, e.g. /dev/video0 or 0; dshow uses --dshow-name by default")
+    ap.add_argument("--capture-size",
+                    help="capture resolution; defaults to --dshow-size")
+    ap.add_argument("--capture-fps", type=int,
+                    help="capture frame rate; defaults to --dshow-fps")
     ap.add_argument("--play-video", help="demo mode: play a recorded video through the live pipeline in real time")
     ap.add_argument("--speed", type=float, default=1.0, help="playback speed for --play-video (e.g. 2.0)")
     ap.add_argument("--list-devices", action="store_true")
@@ -660,11 +703,14 @@ def main():
     args = ap.parse_args()
 
     if args.list_devices:
-        list_devices()
+        list_devices(args.capture_format)
         return
-    if not args.dshow_name and not args.play_video:
-        sys.exit("--dshow-name is required (or --play-video / --list-devices)")
-    source_name = args.play_video and Path(args.play_video).name or args.dshow_name
+    capture_name = args.capture_input or args.dshow_name
+    capture_size = args.capture_size or args.dshow_size
+    capture_fps = args.capture_fps or args.dshow_fps
+    if not capture_name and not args.play_video:
+        sys.exit("--dshow-name or --capture-input is required (or --play-video / --list-devices)")
+    source_name = args.play_video and Path(args.play_video).name or capture_name
 
     session = datetime.now().strftime("live_%Y%m%d_%H%M%S")
     out = Path(args.runs_dir) / session
@@ -704,6 +750,9 @@ def main():
             now = datetime.now()
             run["closedAt"] = now.timestamp()
             run["closedAtStr"] = now.strftime("%Y-%m-%d %H:%M")
+        if run:
+            narrator.run_closed(run, ms)
+            narrator.attach_run_log(run)
         write_reports(out, f"live:{source_name}", 0.0, ms, proc.runs)
         if run:
             # Surface the finished run as a history tile immediately, without
@@ -718,7 +767,6 @@ def main():
             run["sessionDir"] = out.name
             run["key"] = f"{live_source}|{run['run']}|{run.get('goAtMs')}"
             store.push_live_run(run)
-            narrator.run_closed(run, ms)
 
     proc = RunProcessor(Path(args.db), out, use_easyocr=not args.no_easyocr, on_run=persist)
     # cap the OCR (torch) thread pool: on CPU, easyocr defaults to one intra-op
@@ -754,7 +802,8 @@ def main():
     clock_txt, clock_ms = None, 0
     race_txt = None      # clock excluding the frozen lap-report frames
     stream = (video_stream(args.play_video, args.speed, holder) if args.play_video
-              else ffmpeg_stream(args.dshow_name, args.dshow_size, args.dshow_fps, holder))
+              else ffmpeg_stream(args.capture_format, capture_name, capture_size,
+                                 capture_fps, holder))
 
     # media thread: preview + clip recording straight off the newest captured
     # frame at a fixed 30fps clock — the MJPEG stream stays smooth and clips
@@ -878,6 +927,8 @@ def main():
         # start next/retry" line — it had no times to save.
         if "_run" in done.name and proc.runs and not proc.runs[-1].get("aborted"):
             narrator.note(ms, f"Run {proc.runs[-1]['run']} recorded")
+            narrator.attach_run_log(proc.runs[-1])
+            write_reports(out, f"live:{source_name}", 0.0, now_ms(), proc.runs)
     try:
         for raw in stream:
             ms = now_ms()
@@ -971,7 +1022,7 @@ def main():
                         "track": tn.get("trackId") or tn.get("raw")},
                 "current": ({k: proc.an.run.get(k) for k in ("run", "lapCount", "coins", "lap", "mushrooms")}
                             if proc.an.run else None),
-                "ticker": list(narrator.items)[:25],
+                "ticker": list(narrator.items),
                 "capture": {"mediaFps": media_rate["fps"],
                             "recWritten": rec.written, "recDropped": rec.dropped,
                             # frames the ANALYZER never saw — the only count

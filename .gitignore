@@ -2,8 +2,11 @@ __pycache__/
 *.pyc
 .venv/
 livetrial/runs/
+runs/
 .EasyOCR/
 *.tmp
+runtime/
+runtime_dashboard_*.png
 
 # local session logs and per-machine settings
 _*.log

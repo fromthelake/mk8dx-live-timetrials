@@ -8,17 +8,27 @@ from pathlib import Path
 from .engine import fmt_t
 
 
+def _public(value):
+    """Copy report data while dropping private runtime scratch fields."""
+    if isinstance(value, dict):
+        return {k: _public(v) for k, v in value.items() if not str(k).startswith("_")}
+    if isinstance(value, list):
+        return [_public(v) for v in value]
+    return value
+
+
 def write_reports(out: Path, source: str, fps: float, frames_analyzed: int, runs: list) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    report = {"video": source, "fps": fps, "framesAnalyzed": frames_analyzed, "runs": runs}
+    public_runs = _public(runs)
+    report = {"video": source, "fps": fps, "framesAnalyzed": frames_analyzed, "runs": public_runs}
     (out / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
 
     from .export import run_to_submission
-    subs = [s for s in (run_to_submission(r, source=source) for r in runs) if s]
+    subs = [s for s in (run_to_submission(r, source=source) for r in public_runs) if s]
     (out / "submissions.json").write_text(json.dumps(subs, indent=1), encoding="utf-8")
 
     lines = [f"Time-trial analysis: {source}", ""]
-    for r in runs:
+    for r in public_runs:
         ctx = r["context"]
         track = ctx.get("trackName", {}).get("trackId") if isinstance(ctx.get("trackName"), dict) else "(zie ocr crops)"
         when = f" [{r['closedAtStr']}]" if r.get("closedAtStr") else ""
